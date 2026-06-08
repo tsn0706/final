@@ -39,6 +39,7 @@ export class SelfPlayRunner {
     initialDelayMs = 0,
     stepDelayMs = 0,
     playerStepDelayMs = null,
+    speedMultiplier = 1,
     restartDelayMs = 0,
     prepareMatch = null,
     onMatchEnd = null,
@@ -53,6 +54,7 @@ export class SelfPlayRunner {
     this.initialDelayMs = initialDelayMs;
     this.stepDelayMs = stepDelayMs;
     this.playerStepDelayMs = Array.isArray(playerStepDelayMs) ? playerStepDelayMs : null;
+    this.speedMultiplier = Math.max(1, Math.min(1000, Math.floor(Number(speedMultiplier) || 1)));
     this.restartDelayMs = Math.max(0, Number(restartDelayMs) || 0);
     this.prepareMatch = prepareMatch;
     this.onMatchEnd = onMatchEnd;
@@ -138,14 +140,23 @@ export class SelfPlayRunner {
       : (Number.isFinite(playerDelay) ? playerDelay : this.stepDelayMs);
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.step().catch(err => {
+      this.runStepBatch().catch(err => {
         this.log('stopped after error', err);
         this.stop();
       });
     }, delay);
   }
 
-  async step() {
+  async runStepBatch() {
+    const steps = this.speedMultiplier;
+    for (let i = 0; i < steps; i += 1) {
+      if (this.state !== 'running' || !this.running || this.saving) return;
+      await this.step({ scheduleNext: false });
+    }
+    this.scheduleNext();
+  }
+
+  async step({ scheduleNext = true } = {}) {
     if (this.state !== 'running' || !this.running || this.saving) return;
     const winnerBefore = normalizeWinner(this.games);
     if (winnerBefore !== null || this.stepIndex >= this.maxSteps) {
@@ -261,7 +272,7 @@ export class SelfPlayRunner {
       await this.finishMatch(winner ?? 'max_steps');
       return;
     }
-    this.scheduleNext();
+    if (scheduleNext) this.scheduleNext();
   }
 
   async finishMatch(winner) {

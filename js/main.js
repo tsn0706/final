@@ -122,12 +122,16 @@ match.setSelectedProfile(lobbyArena.getSelectedProfile());
 
 bindButtons();
 const autoSelfPlayOptions = getAutoSelfPlayOptions();
-screens.runBootSequence(() => {
-  screens.showLobby();
-  if (autoSelfPlayOptions) startAutoSelfPlay(autoSelfPlayOptions);
-});
+if (autoSelfPlayOptions?.headless) {
+  startHeadlessSelfPlay(autoSelfPlayOptions);
+} else {
+  screens.runBootSequence(() => {
+    screens.showLobby();
+    if (autoSelfPlayOptions) startAutoSelfPlay(autoSelfPlayOptions);
+  });
+  requestAnimationFrame(loop);
+}
 window.addEventListener('headtris:graphicsChanged', applyGraphicsSettings);
-requestAnimationFrame(loop);
 checkBackend();
 
 function bindButtons() {
@@ -450,17 +454,18 @@ function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
     bots: [botA, botB],
     recorderFactory,
     maxSteps: options.maxSteps ?? 1000,
-    autoRestart: options.autoRestart !== false || settings.autoStart,
+    autoRestart: options.headless ? options.autoRestart !== false : (options.autoRestart !== false || settings.autoStart),
     initialDelayMs: options.initialDelayMs ?? 0,
     stepDelayMs: options.stepDelayMs ?? 0,
     playerStepDelayMs,
+    speedMultiplier: options.speedMultiplier ?? 1,
     restartDelayMs: options.restartDelayMs ?? 0,
-    prepareMatch: () => prepareSeededGames(games, selectMatchSeed({ seed: options.seed })),
+    prepareMatch: () => prepareSeededGames(games, selectMatchSeed({ seed: options.seed, workerIndex: options.workerIndex })),
     onMatchEnd: options.onMatchEnd ?? null,
-    log: (message, data) => {
+    log: options.log ?? ((message, data) => {
       console.debug(`[SelfPlay] ${message}`, data || '');
       log(`SelfPlay ${message}`);
-    },
+    }),
   });
 }
 
@@ -474,6 +479,8 @@ function getAutoSelfPlayOptions() {
   const p1DelayMs = Number(params.get('p1DelayMs'));
   const p0Pps = Number(params.get('p0Pps'));
   const p1Pps = Number(params.get('p1Pps'));
+  const speedMultiplier = Number(params.get('speedMultiplier'));
+  const workers = Number(params.get('workers'));
   const seed = params.get('seed');
   const playerStepDelayMs = [
     Number.isFinite(p0DelayMs) && p0DelayMs >= 0 ? p0DelayMs : null,
@@ -485,12 +492,15 @@ function getAutoSelfPlayOptions() {
   ];
   return {
     visible: params.get('visible') === '1',
+    headless: params.get('visible') === '0',
     maxSteps: Number.isFinite(maxSteps) && maxSteps > 0 ? maxSteps : 1000,
     stepDelayMs: Number.isFinite(stepDelayMs) && stepDelayMs >= 0 ? stepDelayMs : 0,
     initialDelayMs: Number.isFinite(initialDelayMs) && initialDelayMs >= 0 ? initialDelayMs : 0,
     playerStepDelayMs: playerStepDelayMs.some(value => value !== null) ? playerStepDelayMs : null,
     playerPps: playerPps.some(value => value !== null) ? playerPps : null,
     autoRestart: params.get('autoRestart') !== '0',
+    speedMultiplier: Number.isFinite(speedMultiplier) && speedMultiplier > 0 ? Math.max(1, Math.min(1000, Math.floor(speedMultiplier))) : 1,
+    workers: Number.isFinite(workers) && workers > 0 ? Math.max(1, Math.min(32, Math.floor(workers))) : 1,
     seed: seed && seed.trim() ? seed.trim() : null,
   };
 }
@@ -506,8 +516,93 @@ function startAutoSelfPlay(options) {
     playerStepDelayMs: options.playerStepDelayMs,
     playerPps: options.playerPps,
     autoRestart: options.autoRestart,
+    speedMultiplier: options.speedMultiplier,
     seed: options.seed,
   });
+}
+
+function startHeadlessSelfPlay(options) {
+  document.body.classList.add('headless-selfplay');
+  $('loading-screen')?.classList.add('hidden');
+  $('lobby-screen')?.classList.add('hidden');
+  $('pause-overlay')?.classList.add('hidden');
+  match.setFlags({
+    paused: true,
+    inLobby: false,
+    loadingActive: false,
+    roundLocked: false,
+    roundStarting: false,
+  });
+
+  const workerCount = options.workers ?? 1;
+  const runners = [];
+  console.log('[SelfPlay Headless] started', {
+    workers: workerCount,
+    maxSteps: options.maxSteps,
+    autoRestart: options.autoRestart,
+    speedMultiplier: options.speedMultiplier,
+  });
+
+  for (let workerIndex = 0; workerIndex < workerCount; workerIndex += 1) {
+    const players = [
+      { id: 0, name: `Cold Clear A W${workerIndex}`, type: 'cold-clear' },
+      { id: 1, name: `Cold Clear B W${workerIndex}`, type: 'cold-clear' },
+    ];
+    const recorderFactory = (matchMeta = null) => new ReplayRecorder({
+      gameVersion: 'v56_7',
+      mode: 'coldclear-headless-selfplay',
+      players,
+      seed: matchMeta?.seed ?? null,
+      bagSeed: matchMeta?.bagSeed ?? null,
+      randomMode: matchMeta?.randomMode ?? null,
+    });
+    const runner = buildSelfPlayRunner({
+      games: [new Game(players[0].name), new Game(players[1].name)],
+      recorderFactory,
+      options: {
+        ...options,
+        workerIndex,
+        log: createHeadlessSelfPlayLog(workerIndex),
+        onMatchEnd: ({ winner, recorder, saveResult, saveError }) => {
+          console.log('[SelfPlay Headless] match complete', {
+            worker: workerIndex,
+            winner,
+            id: recorder?.id,
+          });
+          if (saveResult) {
+            console.log('[SelfPlay Headless] saved replay/dataset', {
+              worker: workerIndex,
+              id: saveResult.id,
+              replay: saveResult.replay_path,
+              dataset: saveResult.dataset_path,
+              steps: saveResult.steps,
+            });
+          } else if (saveError) {
+            console.error('[SelfPlay Headless] save failed', { worker: workerIndex, error: saveError });
+          }
+        },
+      },
+    });
+    runners.push(runner);
+    console.log(`[SelfPlay Worker ${workerIndex}] started`);
+    runner.start();
+  }
+
+  window.headtrisHeadlessSelfPlay = {
+    runners,
+    stop() {
+      for (const runner of runners) runner.stop();
+    },
+  };
+}
+
+function createHeadlessSelfPlayLog(workerIndex) {
+  return (message, data) => {
+    console.debug(`[SelfPlay Worker ${workerIndex}] ${message}`, data || '');
+    if (String(message).includes('[SelfPlay Restart] started')) {
+      console.log('[SelfPlay Headless] restarted', { worker: workerIndex });
+    }
+  };
 }
 
 function getRequestedSeed() {
@@ -515,8 +610,11 @@ function getRequestedSeed() {
   return seed && seed.trim() ? seed.trim() : null;
 }
 
-function selectMatchSeed({ seed = null } = {}) {
-  return seed || requestedSeed || createMatchSeed();
+function selectMatchSeed({ seed = null, workerIndex = null } = {}) {
+  const baseSeed = seed || requestedSeed || createMatchSeed();
+  return workerIndex === null || workerIndex === undefined
+    ? baseSeed
+    : `${baseSeed}:worker:${workerIndex}`;
 }
 
 function prepareSeededGames(games, seed) {
