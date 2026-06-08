@@ -138,12 +138,30 @@ function enumerateAllPlacements(s, piece = null, hold = false) {
   return out;
 }
 
+function enumerateGroundedPlacements(s, piece = null, hold = false) {
+  const activePiece = piece || s.current?.piece;
+  if (!activePiece) return [];
+
+  const out = [];
+  for (let rot = 0; rot < 4; rot++) {
+    for (let x = -3; x < W + 3; x++) {
+      for (let y = -3; y < H + 3; y++) {
+        const state = { piece: activePiece, x, y, rot };
+        if (valid(s.board, state) && !valid(s.board, { ...state, y: y - 1 })) {
+          out.push({ hold, rotation: rot, x, y });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 function actionFromExpectedCells(snapshot, data) {
   const expected = normalizeCells(data.expectedCells);
   const hold = !!data.hold;
   let piece = snapshot.current?.piece;
   if (hold) piece = snapshot.hold || snapshot.queue?.[0];
-  const candidates = enumeratePlacements(snapshot, piece, hold);
+  const candidates = enumerateGroundedPlacements(snapshot, piece, hold);
   const found = candidates.find(c =>
     normalizeCells(blocks(piece, c.x, c.y, c.rotation)) === expected
   ) || null;
@@ -156,7 +174,7 @@ function buildUnmappedDebug(snapshot, data) {
   let piece = snapshot.current?.piece;
   if (hold) piece = snapshot.hold || snapshot.queue?.[0];
 
-  const candidates = enumeratePlacements(snapshot, piece, hold);
+  const candidates = enumerateGroundedPlacements(snapshot, piece, hold);
 
   const nearest = candidates
     .map(c => {

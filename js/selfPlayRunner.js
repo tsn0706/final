@@ -139,20 +139,19 @@ export class SelfPlayRunner {
 
     if (!action) {
       const deathReason = bot.lastDecisionError || (bot.failed ? 'cold_clear_failed' : 'cold_clear_no_action');
-      self.dead = true;
       const selfAfter = serializeGameState(self);
       const opponentAfter = serializeGameState(other);
       this.recorder.recordStep({
         player,
         selfBefore,
         opponentBefore,
-        action: { source: 'cold-clear', hold: false },
+        action: { source: 'unknown', hold: false },
         result: {
           cleared: 0,
           tspin: null,
           attack: 0,
           sent_garbage: 0,
-          self_dead_after: true,
+          self_dead_after: false,
           opponent_dead_after: !!other.dead,
           death_reason: deathReason,
         },
@@ -160,8 +159,9 @@ export class SelfPlayRunner {
         opponentAfter,
         frame: this.frame,
       });
-      this.log(`player ${player} died: ${deathReason}`, bot.lastUnmappedDebug || null);
-      await this.finishMatch(opponent);
+      this.log(`stopped: player ${player} decision failed: ${deathReason}`, bot.lastUnmappedDebug || null);
+      this.running = false;
+      await this.finishMatch(`error:${deathReason}`);
       return;
     }
 
@@ -169,7 +169,6 @@ export class SelfPlayRunner {
     let deathReason = null;
     if (!result) {
       deathReason = `invalid_force_placement:${describeAction(action)}`;
-      self.dead = true;
     } else if (result.attack > 0) {
       self.totalAttack = (self.totalAttack || 0) + result.attack;
       self.sendAttackTo(other, result.attack);
@@ -198,6 +197,12 @@ export class SelfPlayRunner {
       frame: this.frame,
     });
 
+    if (!result) {
+      this.log(`stopped: player ${player} invalid placement: ${deathReason}`);
+      this.running = false;
+      await this.finishMatch(`error:${deathReason}`);
+      return;
+    }
     if (self.dead) this.log(`player ${player} died: ${deathReason || 'unknown'} after ${describeAction(action)}`);
     if (other.dead) this.log(`player ${opponent} died: ${inferDeathReason(other, 'opponent_dead_after_attack')}`);
 

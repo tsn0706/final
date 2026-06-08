@@ -3,15 +3,99 @@ from __future__ import annotations
 import ctypes
 import os
 import platform
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 BASE_DIR = Path(__file__).resolve().parent
+CC_DEBUG_LOG = BASE_DIR / "cold_clear_debug.log"
 PIECE_TO_CC = {"I": 0, "O": 1, "T": 2, "L": 3, "J": 4, "S": 5, "Z": 6}
 CC_TO_PIECE = {v: k for k, v in PIECE_TO_CC.items()}
 CC_MOVE_PROVIDED = 0
 CC_WAITING = 1
 CC_BOT_DEAD = 2
+
+
+def _board_cell_filled(cell: Any) -> bool:
+    return bool(cell)
+
+
+def _board_occupied_count(board: List[Any]) -> int:
+    filled = 0
+    for row in board[:40]:
+        if not isinstance(row, list):
+            continue
+        filled += sum(1 for cell in row[:10] if _board_cell_filled(cell))
+    return filled
+
+
+def _format_board(board: List[Any]) -> str:
+    lines = []
+    for y in range(39, -1, -1):
+        row = board[y] if y < len(board) and isinstance(board[y], list) else []
+        cells = []
+        for x in range(10):
+            cell = row[x] if x < len(row) else None
+            cells.append("#" if _board_cell_filled(cell) else ".")
+        lines.append(f"{y:02d} {''.join(cells)}")
+    return "\n".join(lines)
+
+
+def _top_filled_row(board: List[Any]) -> Optional[int]:
+    for y in range(min(39, len(board) - 1), -1, -1):
+        row = board[y] if isinstance(board[y], list) else []
+        if any(_board_cell_filled(cell) for cell in row[:10]):
+            return y
+    return None
+
+
+def _print_bot_dead_debug(
+    *,
+    snapshot: Dict[str, Any],
+    board: List[Any],
+    queue: List[str],
+    hold_piece: Any,
+    displayed_combo: int,
+    cc_combo: int,
+    b2b: bool,
+    incoming: int,
+    options: "CCOptions",
+    plan_len: ctypes.c_uint32,
+) -> None:
+    current = snapshot.get("current") or {}
+    current_piece = current.get("piece")
+    lines = [
+        "=== CC BOT DEAD DEBUG ===",
+        f"timestamp_utc: {datetime.now(timezone.utc).isoformat()}",
+        f"current: {current_piece}",
+        f"current_state: {current}",
+        f"hold: {hold_piece}",
+        f"queue: {queue}",
+        f"combo: {displayed_combo}",
+        f"cc_combo: {cc_combo}",
+        f"b2b: {str(b2b).lower()}",
+        f"incoming: {incoming}",
+        f"filled: {_board_occupied_count(board)}",
+        f"top_filled_row: {_top_filled_row(board)}",
+        f"snapshot_dead: {bool(snapshot.get('dead'))}",
+        f"pending_garbage_queue: {snapshot.get('pendingGarbageQueue') or []}",
+        "cc_options: "
+        f"mode={int(options.mode)} "
+        f"spawn_rule={int(options.spawn_rule)} "
+        f"use_hold={bool(options.use_hold)} "
+        f"speculate={bool(options.speculate)} "
+        f"threads={int(options.threads)} "
+        f"min_nodes={int(options.min_nodes)} "
+        f"max_nodes={int(options.max_nodes)}",
+        f"plan_len: {int(plan_len.value)}",
+        _format_board(board),
+        "=========================",
+    ]
+    text = "\n".join(lines)
+    print(text, flush=True)
+    with CC_DEBUG_LOG.open("a", encoding="utf-8") as fh:
+        fh.write(text)
+        fh.write("\n\n")
 
 
 def _lib_names() -> List[str]:
@@ -204,6 +288,18 @@ class ColdClearAdapter:
             self.lib.cc_request_next_move(bot, incoming)
             status = self.lib.cc_block_next_move(bot, ctypes.byref(move), plan, ctypes.byref(plan_len))
             if status == CC_BOT_DEAD:
+                _print_bot_dead_debug(
+                    snapshot=snapshot,
+                    board=board,
+                    queue=queue,
+                    hold_piece=hold_piece,
+                    displayed_combo=displayed_combo,
+                    cc_combo=cc_combo,
+                    b2b=b2b,
+                    incoming=incoming,
+                    options=options,
+                    plan_len=plan_len,
+                )
                 return {"ok": False, "dead": True, "error": "Cold Clear reports bot dead."}
             if status != CC_MOVE_PROVIDED:
                 return {"ok": False, "error": f"Cold Clear did not provide a move. status={status}"}
