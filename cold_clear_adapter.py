@@ -3,12 +3,14 @@ from __future__ import annotations
 import ctypes
 import os
 import platform
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-BASE_DIR = Path(__file__).resolve().parent
-CC_DEBUG_LOG = BASE_DIR / "cold_clear_debug.log"
+BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+OUTPUT_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else BASE_DIR
+CC_DEBUG_LOG = OUTPUT_DIR / "cold_clear_debug.log"
 PIECE_TO_CC = {"I": 0, "O": 1, "T": 2, "L": 3, "J": 4, "S": 5, "Z": 6}
 CC_TO_PIECE = {v: k for k, v in PIECE_TO_CC.items()}
 CC_MOVE_PROVIDED = 0

@@ -17,3 +17,6 @@ reports/
 models/
 runs/
 cold_clear_debug.log
+build/
+dist/
+*.spec

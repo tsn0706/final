@@ -3,13 +3,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import uuid
 from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory
 
-BASE_DIR = Path(__file__).resolve().parent
-REPLAYS_DIR = BASE_DIR / "replays"
-DATASET_DIR = BASE_DIR / "dataset"
+BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+OUTPUT_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else BASE_DIR
+REPLAYS_DIR = OUTPUT_DIR / "replays"
+DATASET_DIR = OUTPUT_DIR / "dataset"
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 try:
@@ -97,8 +99,8 @@ def save_training_match():
     return jsonify({
         "ok": True,
         "id": match_id,
-        "replay_path": str(replay_path.relative_to(BASE_DIR)),
-        "dataset_path": str(dataset_path.relative_to(BASE_DIR)),
+        "replay_path": str(replay_path.relative_to(OUTPUT_DIR)),
+        "dataset_path": str(dataset_path.relative_to(OUTPUT_DIR)),
         "steps": len(dataset_steps),
     })
 
