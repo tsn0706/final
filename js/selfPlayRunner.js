@@ -38,6 +38,7 @@ export class SelfPlayRunner {
     autoRestart = true,
     initialDelayMs = 0,
     stepDelayMs = 0,
+    playerStepDelayMs = null,
     log = defaultLog,
   } = {}) {
     this.games = games || [];
@@ -48,6 +49,7 @@ export class SelfPlayRunner {
     this.autoRestart = autoRestart;
     this.initialDelayMs = initialDelayMs;
     this.stepDelayMs = stepDelayMs;
+    this.playerStepDelayMs = Array.isArray(playerStepDelayMs) ? playerStepDelayMs : null;
     this.log = log;
     this.running = false;
     this.saving = false;
@@ -97,7 +99,12 @@ export class SelfPlayRunner {
 
   scheduleNext() {
     if (!this.running || this.saving) return;
-    const delay = this.stepIndex === 0 ? this.initialDelayMs : this.stepDelayMs;
+    const playerDelay = this.playerStepDelayMs
+      ? this.playerStepDelayMs[this.turn % 2]
+      : null;
+    const delay = this.stepIndex === 0
+      ? this.initialDelayMs
+      : (Number.isFinite(playerDelay) ? playerDelay : this.stepDelayMs);
     this.timer = setTimeout(() => {
       this.timer = null;
       this.step().catch(err => {

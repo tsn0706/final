@@ -231,6 +231,9 @@ function startWithLoading(resetSeries = true) {
 }
 
 function continueRoundIfLocked() {
+  if (window.headtrisSelfPlay?.canContinue?.()) {
+    return window.headtrisSelfPlay.continueNext();
+  }
   if (!match.state.roundLocked) return false;
   return match.continueToNextRound();
 }
@@ -293,6 +296,8 @@ function applyGraphicsSettings() {
 
 function createSelfPlayControls() {
   let runner = null;
+  let lastOptions = null;
+  let lastVisible = false;
   const players = [
     { id: 0, name: 'Cold Clear A', type: 'cold-clear' },
     { id: 1, name: 'Cold Clear B', type: 'cold-clear' },
@@ -307,6 +312,8 @@ function createSelfPlayControls() {
   return {
     start(options = {}) {
       if (runner?.running) return runner;
+      lastOptions = { ...options };
+      lastVisible = false;
       runner = buildSelfPlayRunner({
         games: [new Game('Cold Clear A'), new Game('Cold Clear B')],
         recorderFactory: makeRecorder,
@@ -317,6 +324,8 @@ function createSelfPlayControls() {
     },
     startVisible(options = {}) {
       if (runner?.running) return runner;
+      lastOptions = { ...options };
+      lastVisible = true;
       match.setFlags({
         paused: true,
         inLobby: false,
@@ -345,6 +354,12 @@ function createSelfPlayControls() {
       log('Visible selfplay started: Cold Clear A vs Cold Clear B');
       return runner;
     },
+    continueNext() {
+      if (runner?.running || !lastOptions) return false;
+      if (lastVisible) this.startVisible(lastOptions);
+      else this.start(lastOptions);
+      return true;
+    },
     stop() {
       runner?.stop();
       return runner;
@@ -352,12 +367,19 @@ function createSelfPlayControls() {
     getRunner() {
       return runner;
     },
+    canContinue() {
+      return !!lastOptions && !runner?.running;
+    },
   };
 }
 
 function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
   const botA = new BotController();
   const botB = new BotController();
+  const playerPps = Array.isArray(options.playerPps) ? options.playerPps : null;
+  const playerStepDelayMs = playerPps
+    ? playerPps.map(pps => Number.isFinite(pps) && pps > 0 ? 1000 / pps : null)
+    : (options.playerStepDelayMs ?? null);
   return new SelfPlayRunner({
     games,
     bots: [botA, botB],
@@ -366,6 +388,7 @@ function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
     autoRestart: options.autoRestart ?? true,
     initialDelayMs: options.initialDelayMs ?? 0,
     stepDelayMs: options.stepDelayMs ?? 0,
+    playerStepDelayMs,
     log: (message, data) => {
       console.debug(`[SelfPlay] ${message}`, data || '');
       log(`SelfPlay ${message}`);
@@ -379,11 +402,25 @@ function getAutoSelfPlayOptions() {
   const maxSteps = Number(params.get('maxSteps'));
   const stepDelayMs = Number(params.get('stepDelayMs'));
   const initialDelayMs = Number(params.get('initialDelayMs'));
+  const p0DelayMs = Number(params.get('p0DelayMs'));
+  const p1DelayMs = Number(params.get('p1DelayMs'));
+  const p0Pps = Number(params.get('p0Pps'));
+  const p1Pps = Number(params.get('p1Pps'));
+  const playerStepDelayMs = [
+    Number.isFinite(p0DelayMs) && p0DelayMs >= 0 ? p0DelayMs : null,
+    Number.isFinite(p1DelayMs) && p1DelayMs >= 0 ? p1DelayMs : null,
+  ];
+  const playerPps = [
+    Number.isFinite(p0Pps) && p0Pps > 0 ? p0Pps : null,
+    Number.isFinite(p1Pps) && p1Pps > 0 ? p1Pps : null,
+  ];
   return {
     visible: params.get('visible') === '1',
     maxSteps: Number.isFinite(maxSteps) && maxSteps > 0 ? maxSteps : 1000,
     stepDelayMs: Number.isFinite(stepDelayMs) && stepDelayMs >= 0 ? stepDelayMs : 0,
     initialDelayMs: Number.isFinite(initialDelayMs) && initialDelayMs >= 0 ? initialDelayMs : 0,
+    playerStepDelayMs: playerStepDelayMs.some(value => value !== null) ? playerStepDelayMs : null,
+    playerPps: playerPps.some(value => value !== null) ? playerPps : null,
     autoRestart: params.get('autoRestart') !== '0',
   };
 }
@@ -396,6 +433,8 @@ function startAutoSelfPlay(options) {
     maxSteps: options.maxSteps,
     stepDelayMs: options.stepDelayMs,
     initialDelayMs: options.initialDelayMs,
+    playerStepDelayMs: options.playerStepDelayMs,
+    playerPps: options.playerPps,
     autoRestart: options.autoRestart,
   });
 }
