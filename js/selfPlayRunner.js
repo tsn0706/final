@@ -39,6 +39,7 @@ export class SelfPlayRunner {
     initialDelayMs = 0,
     stepDelayMs = 0,
     playerStepDelayMs = null,
+    onMatchEnd = null,
     log = defaultLog,
   } = {}) {
     this.games = games || [];
@@ -50,6 +51,7 @@ export class SelfPlayRunner {
     this.initialDelayMs = initialDelayMs;
     this.stepDelayMs = stepDelayMs;
     this.playerStepDelayMs = Array.isArray(playerStepDelayMs) ? playerStepDelayMs : null;
+    this.onMatchEnd = onMatchEnd;
     this.log = log;
     this.running = false;
     this.saving = false;
@@ -232,6 +234,12 @@ export class SelfPlayRunner {
     try {
       this.lastSaveResult = await this.recorder.save();
       this.log(`match saved: ${this.recorder.id}`, this.lastSaveResult);
+      this.onMatchEnd?.({
+        winner,
+        games: this.games,
+        recorder: this.recorder,
+        saveResult: this.lastSaveResult,
+      });
     } catch (err) {
       this.log('save failed', err);
       this.stop();

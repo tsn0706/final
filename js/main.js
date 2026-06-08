@@ -326,6 +326,15 @@ function createSelfPlayControls() {
       if (runner?.running) return runner;
       lastOptions = { ...options };
       lastVisible = true;
+      const resetSeries = options.resetSeries !== false;
+      const nextRound = options.nextRound === true;
+      if (resetSeries) {
+        match.state.roundNumber = 1;
+        match.state.playerScore = 0;
+        match.state.aiScore = 0;
+      } else if (nextRound) {
+        match.state.roundNumber += 1;
+      }
       match.setFlags({
         paused: true,
         inLobby: false,
@@ -334,10 +343,13 @@ function createSelfPlayControls() {
         roundStarting: false,
         roundEndTime: null,
         lastRoundResult: null,
+        pendingScoreWinner: null,
+        scoreAwarded: false,
         startTime: performance.now(),
       });
       player.name = 'Cold Clear A';
       ai.name = 'Cold Clear B';
+      match.setSelectedProfile({ id: 'coldclear-selfplay', name: 'Cold Clear B', shortName: 'CC B' });
       $('loading-screen').classList.add('hidden');
       $('lobby-screen').classList.add('hidden');
       $('pause-overlay').classList.add('hidden');
@@ -348,7 +360,10 @@ function createSelfPlayControls() {
       runner = buildSelfPlayRunner({
         games: [player, ai],
         recorderFactory: makeRecorder,
-        options,
+        options: {
+          ...options,
+          onMatchEnd: (event) => handleVisibleSelfPlayEnd(event),
+        },
       });
       runner.start();
       log('Visible selfplay started: Cold Clear A vs Cold Clear B');
@@ -356,8 +371,9 @@ function createSelfPlayControls() {
     },
     continueNext() {
       if (runner?.running || !lastOptions) return false;
-      if (lastVisible) this.startVisible(lastOptions);
-      else this.start(lastOptions);
+      const nextOptions = { ...lastOptions, resetSeries: false, nextRound: true };
+      if (lastVisible) this.startVisible(nextOptions);
+      else this.start(nextOptions);
       return true;
     },
     stop() {
@@ -371,6 +387,36 @@ function createSelfPlayControls() {
       return !!lastOptions && !runner?.running;
     },
   };
+}
+
+function handleVisibleSelfPlayEnd({ winner, recorder }) {
+  const isPlayerWin = winner === 0;
+  const isAiWin = winner === 1;
+  const roundWinner = isPlayerWin ? 'player' : (isAiWin ? 'ai' : 'draw');
+  const loserName = isPlayerWin ? (ai.name || 'Cold Clear B') : (isAiWin ? (player.name || 'Cold Clear A') : 'BOTH');
+
+  match.setFlags({
+    paused: true,
+    roundLocked: true,
+    roundEndTime: performance.now(),
+    lastRoundResult: { winner: roundWinner, loserName },
+    pendingScoreWinner: roundWinner === 'player' || roundWinner === 'ai' ? roundWinner : null,
+    scoreAwarded: false,
+    roundStarting: false,
+    roundStartScanComplete: false,
+    roundGo: false,
+    roundStartProgress: 1,
+  });
+
+  if (roundWinner === 'player' || roundWinner === 'ai') {
+    matchEndEffect?.play({
+      winner: roundWinner,
+      loser: roundWinner === 'player' ? 'ai' : 'player',
+      onScoreImpact: () => match.awardPendingScore({ flash: false }),
+    });
+  } else {
+    log(`Visible selfplay stopped without death: ${String(winner)} / ${recorder?.id || 'no-replay'}`);
+  }
 }
 
 function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
@@ -389,6 +435,7 @@ function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
     initialDelayMs: options.initialDelayMs ?? 0,
     stepDelayMs: options.stepDelayMs ?? 0,
     playerStepDelayMs,
+    onMatchEnd: options.onMatchEnd ?? null,
     log: (message, data) => {
       console.debug(`[SelfPlay] ${message}`, data || '');
       log(`SelfPlay ${message}`);
