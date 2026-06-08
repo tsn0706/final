@@ -23,7 +23,11 @@ export class BotController {
     if (this.profileKind === 'cold-clear-api') {
       this.decideRemote(game.snapshot(), game)
         .then(action => {
-          if (!action || game.dead) return;
+          if (!action) {
+            if (this.lastDecisionError === 'cold_clear_dead') game.dead = true;
+            return;
+          }
+          if (game.dead) return;
           const result = game.forcePlacement(action);
           if (result) onResult(game, opponent, result);
         })
@@ -57,6 +61,10 @@ export class BotController {
         body: JSON.stringify({ kind: 'cold-clear', snapshot }),
       });
       const data = await response.json().catch(() => ({}));
+      if (data?.dead) {
+        this.lastDecisionError = 'cold_clear_dead';
+        return null;
+      }
       if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
       const mapped = actionFromExpectedCells(snapshot, data);
 

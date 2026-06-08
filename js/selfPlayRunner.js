@@ -39,6 +39,7 @@ export class SelfPlayRunner {
     initialDelayMs = 0,
     stepDelayMs = 0,
     playerStepDelayMs = null,
+    restartDelayMs = 0,
     prepareMatch = null,
     onMatchEnd = null,
     log = defaultLog,
@@ -52,35 +53,51 @@ export class SelfPlayRunner {
     this.initialDelayMs = initialDelayMs;
     this.stepDelayMs = stepDelayMs;
     this.playerStepDelayMs = Array.isArray(playerStepDelayMs) ? playerStepDelayMs : null;
+    this.restartDelayMs = Math.max(0, Number(restartDelayMs) || 0);
     this.prepareMatch = prepareMatch;
     this.onMatchEnd = onMatchEnd;
     this.log = log;
+    this.state = 'idle';
     this.running = false;
     this.saving = false;
     this.stepIndex = 0;
     this.frame = 0;
     this.turn = 0;
     this.timer = null;
+    this.restartTimer = null;
     this.lastSaveResult = null;
   }
 
+  setState(next) {
+    if (this.state === next) return;
+    this.log(`[SelfPlay State] ${this.state} -> ${next}`);
+    this.state = next;
+  }
+
   start() {
-    if (this.running) return;
+    if (this.state === 'running' || this.state === 'finishing' || this.state === 'restarting') return;
     if (this.games.length !== 2 || this.bots.length !== 2) {
       throw new Error('SelfPlayRunner requires exactly two games and two bots.');
     }
-    this.running = true;
     this.startMatch();
     this.scheduleNext();
   }
 
   stop() {
+    this.setState('stopped');
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.restartTimer) clearTimeout(this.restartTimer);
+    this.restartTimer = null;
+    this.stopDecisions();
   }
 
   startMatch() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    if (this.restartTimer) clearTimeout(this.restartTimer);
+    this.restartTimer = null;
     const matchMeta = this.prepareMatch?.({ games: this.games }) || null;
     for (const game of this.games) game.reset();
     for (const bot of this.bots) {
@@ -99,11 +116,20 @@ export class SelfPlayRunner {
     this.frame = 0;
     this.turn = 0;
     this.saving = false;
+    this.running = true;
+    this.setState('running');
     this.log(`match started: ${this.recorder.id}`);
   }
 
+  stopDecisions() {
+    for (const bot of this.bots) {
+      bot.acc = 0;
+      bot.pendingRemote = false;
+    }
+  }
+
   scheduleNext() {
-    if (!this.running || this.saving) return;
+    if (this.state !== 'running' || !this.running || this.saving) return;
     const playerDelay = this.playerStepDelayMs
       ? this.playerStepDelayMs[this.turn % 2]
       : null;
@@ -120,7 +146,7 @@ export class SelfPlayRunner {
   }
 
   async step() {
-    if (!this.running || this.saving) return;
+    if (this.state !== 'running' || !this.running || this.saving) return;
     const winnerBefore = normalizeWinner(this.games);
     if (winnerBefore !== null || this.stepIndex >= this.maxSteps) {
       await this.finishMatch(winnerBefore ?? 'max_steps');
@@ -151,6 +177,9 @@ export class SelfPlayRunner {
 
     if (!action) {
       const deathReason = bot.lastDecisionError || (bot.failed ? 'cold_clear_failed' : 'cold_clear_no_action');
+      if (deathReason === 'cold_clear_dead') {
+        self.dead = true;
+      }
       const selfAfter = serializeGameState(self);
       const opponentAfter = serializeGameState(other);
       this.recorder.recordStep({
@@ -163,7 +192,7 @@ export class SelfPlayRunner {
           tspin: null,
           attack: 0,
           sent_garbage: 0,
-          self_dead_after: false,
+          self_dead_after: !!self.dead,
           opponent_dead_after: !!other.dead,
           death_reason: deathReason,
         },
@@ -171,6 +200,11 @@ export class SelfPlayRunner {
         opponentAfter,
         frame: this.frame,
       });
+      if (deathReason === 'cold_clear_dead') {
+        this.log(`player ${player} died: cold_clear_dead`);
+        await this.finishMatch(normalizeWinner(this.games));
+        return;
+      }
       this.log(`stopped: player ${player} decision failed: ${deathReason}`, bot.lastUnmappedDebug || null);
       this.running = false;
       await this.finishMatch(`error:${deathReason}`);
@@ -231,31 +265,45 @@ export class SelfPlayRunner {
   }
 
   async finishMatch(winner) {
-    if (this.saving) return;
+    if (this.state === 'finishing' || this.state === 'restarting' || this.state === 'waiting_continue') return;
+    this.setState('finishing');
+    this.running = false;
     this.saving = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.stopDecisions();
     this.recorder.finish({ winner });
+    let saveResult = null;
+    let saveError = null;
     try {
-      this.lastSaveResult = await this.recorder.save();
-      this.log(`match saved: ${this.recorder.id}`, this.lastSaveResult);
-      this.onMatchEnd?.({
-        winner,
-        games: this.games,
-        recorder: this.recorder,
-        saveResult: this.lastSaveResult,
-      });
+      saveResult = await this.recorder.save();
+      this.lastSaveResult = saveResult;
+      this.log(`match saved: ${this.recorder.id}`, saveResult);
     } catch (err) {
+      saveError = err;
       this.log('save failed', err);
-      this.stop();
-      throw err;
     } finally {
       this.saving = false;
     }
-    if (!this.running) return;
+    this.onMatchEnd?.({
+      winner,
+      games: this.games,
+      recorder: this.recorder,
+      saveResult,
+      saveError,
+    });
     if (this.autoRestart) {
-      this.startMatch();
-      this.scheduleNext();
+      this.setState('restarting');
+      this.log('[SelfPlay Restart] scheduled');
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = null;
+        if (this.state !== 'restarting') return;
+        this.log('[SelfPlay Restart] started');
+        this.startMatch();
+        this.scheduleNext();
+      }, this.restartDelayMs);
     } else {
-      this.stop();
+      this.setState('waiting_continue');
     }
   }
 }

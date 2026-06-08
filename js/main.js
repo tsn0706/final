@@ -302,12 +302,6 @@ function createSelfPlayControls() {
   let runner = null;
   let lastOptions = null;
   let lastVisible = false;
-  let autoNextTimer = null;
-  const clearAutoNextTimer = () => {
-    if (!autoNextTimer) return;
-    clearTimeout(autoNextTimer);
-    autoNextTimer = null;
-  };
   const players = [
     { id: 0, name: 'Cold Clear A', type: 'cold-clear' },
     { id: 1, name: 'Cold Clear B', type: 'cold-clear' },
@@ -325,7 +319,6 @@ function createSelfPlayControls() {
   return {
     start(options = {}) {
       if (runner?.running || runner?.pendingStart) return runner;
-      clearAutoNextTimer();
       lastOptions = { ...options };
       lastVisible = false;
       runner = buildSelfPlayRunner({
@@ -338,7 +331,6 @@ function createSelfPlayControls() {
     },
     startVisible(options = {}) {
       if (runner?.running || runner?.pendingStart) return runner;
-      clearAutoNextTimer();
       lastOptions = { ...options };
       lastVisible = true;
       const resetSeries = options.resetSeries !== false;
@@ -380,7 +372,7 @@ function createSelfPlayControls() {
         recorderFactory: makeRecorder,
         options: {
           ...options,
-          autoRestart: false,
+          restartDelayMs: 1650,
           onMatchEnd: (event) => handleVisibleSelfPlayEnd(event),
         },
       });
@@ -397,14 +389,12 @@ function createSelfPlayControls() {
     },
     continueNext() {
       if (runner?.running || !lastOptions) return false;
-      clearAutoNextTimer();
       const nextOptions = { ...lastOptions, resetSeries: false, nextRound: true };
       if (lastVisible) this.startVisible(nextOptions);
       else this.start(nextOptions);
       return true;
     },
     stop() {
-      clearAutoNextTimer();
       if (runner) runner.pendingStart = false;
       runner?.stop();
       return runner;
@@ -414,15 +404,6 @@ function createSelfPlayControls() {
     },
     canContinue() {
       return !!lastOptions && !runner?.running && !runner?.pendingStart;
-    },
-    scheduleAutoNext() {
-      clearAutoNextTimer();
-      if (!settings.autoStart) return false;
-      autoNextTimer = setTimeout(() => {
-        autoNextTimer = null;
-        this.continueNext();
-      }, 1650);
-      return true;
     },
   };
 }
@@ -452,7 +433,6 @@ function handleVisibleSelfPlayEnd({ winner, recorder }) {
       loser: roundWinner === 'player' ? 'ai' : 'player',
       onScoreImpact: () => match.awardPendingScore({ flash: false }),
     });
-    window.headtrisSelfPlay?.scheduleAutoNext?.();
   } else {
     log(`Visible selfplay stopped without death: ${String(winner)} / ${recorder?.id || 'no-replay'}`);
   }
@@ -470,10 +450,11 @@ function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
     bots: [botA, botB],
     recorderFactory,
     maxSteps: options.maxSteps ?? 1000,
-    autoRestart: options.autoRestart ?? true,
+    autoRestart: options.autoRestart !== false || settings.autoStart,
     initialDelayMs: options.initialDelayMs ?? 0,
     stepDelayMs: options.stepDelayMs ?? 0,
     playerStepDelayMs,
+    restartDelayMs: options.restartDelayMs ?? 0,
     prepareMatch: () => prepareSeededGames(games, selectMatchSeed({ seed: options.seed })),
     onMatchEnd: options.onMatchEnd ?? null,
     log: (message, data) => {
