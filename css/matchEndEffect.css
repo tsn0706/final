@@ -1,0 +1,70 @@
+.match-end-effect {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  overflow: hidden;
+}
+.match-end-effect.hidden { display: none; }
+
+.match-end-beam {
+  position: absolute;
+  height: 5px;
+  transform-origin: 0 50%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(130, 230, 255, .95), rgba(255, 255, 255, .88), transparent);
+  box-shadow: 0 0 20px rgba(105, 220, 255, .56), 0 0 38px rgba(255, 92, 120, .20);
+  opacity: 0;
+  animation: matchBeam 520ms cubic-bezier(.18,.84,.17,1) forwards;
+}
+.match-end-beam.drain-beam {
+  background: linear-gradient(90deg, transparent, rgba(255, 84, 102, .86), rgba(122, 220, 255, .92), transparent);
+}
+.match-end-beam.score-beam {
+  height: 4px;
+  background: linear-gradient(90deg, transparent, rgba(110, 220, 255, .92), white, transparent);
+}
+
+.match-end-burst {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 1px solid rgba(153, 235, 255, .78);
+  background: rgba(80, 205, 255, .22);
+  box-shadow: 0 0 22px rgba(110, 220, 255, .62), inset 0 0 12px rgba(255,255,255,.18);
+  transform: scale(.25) rotate(45deg);
+  opacity: 0;
+  animation: matchBurst 520ms ease-out forwards;
+}
+.match-end-burst.loss-drain {
+  border-color: rgba(255, 92, 110, .75);
+  background: rgba(255, 72, 92, .22);
+  box-shadow: 0 0 24px rgba(255, 72, 92, .54), inset 0 0 12px rgba(255,255,255,.10);
+}
+.match-end-burst.score-impact {
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-color: rgba(255,255,255,.88);
+}
+
+.board-shell.energy-loser canvas {
+  filter: saturate(.65) brightness(.82);
+}
+.board-shell.energy-winner canvas {
+  filter: drop-shadow(0 0 16px rgba(115, 225, 255, .42));
+}
+
+@keyframes matchBeam {
+  0% { opacity: 0; transform: rotate(var(--beam-angle, 0deg)) scaleX(0); filter: blur(2px); }
+  12% { opacity: .95; }
+  70% { opacity: .95; filter: blur(0); }
+  100% { opacity: 0; transform: rotate(var(--beam-angle, 0deg)) scaleX(1); filter: blur(2px); }
+}
+@keyframes matchBurst {
+  0% { opacity: 0; transform: scale(.18) rotate(45deg); }
+  18% { opacity: 1; }
+  65% { opacity: .9; }
+  100% { opacity: 0; transform: scale(2.2) rotate(135deg); }
+}

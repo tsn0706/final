@@ -1,0 +1,131 @@
+/* AI card activation sequence. */
+.ai-card__activation {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  overflow: visible;
+}
+
+.ai-card__activation path {
+  fill: none;
+  stroke: #ff4358;
+  stroke-width: .42;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  filter:
+    drop-shadow(0 0 4px rgba(255,55,72,.8))
+    drop-shadow(0 0 12px rgba(255,55,72,.38));
+}
+
+.ai-card.activation-active .ai-card__activation,
+.ai-card.activation-reversing .ai-card__activation,
+.ai-card.activation-complete .ai-card__activation {
+  opacity: 1;
+}
+
+.ai-card.selected:not(.activation-complete):not(.activation-reversing) {
+  border-color: rgba(104,214,255,.78);
+  box-shadow:
+    inset 0 0 34px rgba(255,255,255,.05),
+    0 0 32px rgba(88,183,255,.22);
+  background:
+    linear-gradient(180deg, rgba(24,38,58,.72), rgba(4,8,14,.92)),
+    rgba(0,0,0,.4);
+}
+
+.ai-card.selected:not(.activation-complete):not(.activation-reversing) .ai-card__scanline {
+  opacity: .27;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 10px, rgba(255,255,255,.04) 11px, transparent 12px),
+    linear-gradient(90deg, transparent, rgba(88,183,255,.13), transparent);
+}
+
+.ai-card.selected:not(.activation-complete):not(.activation-reversing) .ai-card__portrait {
+  color: inherit;
+  border-color: rgba(255,255,255,.16);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.035);
+}
+
+.ai-card.selected:not(.activation-complete):not(.activation-reversing) .ai-card__portrait::before,
+.ai-card.selected:not(.activation-complete):not(.activation-reversing) .ai-card__portrait::after {
+  border-color: currentColor;
+  box-shadow: none;
+}
+
+.ai-card.selected:not(.activation-complete):not(.activation-reversing) .ai-card__portrait::before { opacity: .28; }
+.ai-card.selected:not(.activation-complete):not(.activation-reversing) .ai-card__portrait::after { opacity: .42; }
+
+.ai-card.selected:not(.activation-complete):not(.activation-reversing) .ai-card__portrait span {
+  color: currentColor;
+  text-shadow: 0 0 26px currentColor;
+}
+
+.ai-card.selected:not(.activation-complete):not(.activation-reversing) .ai-card__body {
+  border-top-color: rgba(255,255,255,.12);
+  background: linear-gradient(180deg, transparent, rgba(0,0,0,.42));
+}
+
+.ai-card.activation-reversing,
+.ai-card.activation-complete {
+  border-color: rgba(255,72,84,.86);
+  box-shadow:
+    inset 0 0 38px rgba(255,72,84,.075),
+    0 0 36px rgba(255,42,64,.24);
+  background:
+    linear-gradient(180deg, rgba(54,24,30,.62), rgba(8,4,8,.94)),
+    rgba(0,0,0,.42);
+}
+
+.ai-card.activation-complete .ai-card__scanline,
+.ai-card.activation-reversing .ai-card__scanline {
+  opacity: .36;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 10px, rgba(255,105,115,.055) 11px, transparent 12px),
+    linear-gradient(90deg, transparent, rgba(255,54,72,.2), transparent);
+}
+
+.ai-card.activation-complete .ai-card__portrait,
+.ai-card.activation-reversing .ai-card__portrait {
+  color: #ff4d5f;
+  border-color: rgba(255,72,84,.62);
+  box-shadow:
+    inset 0 0 30px rgba(255,72,84,.08),
+    0 0 22px rgba(255,72,84,.14);
+}
+
+.ai-card.activation-complete .ai-card__portrait::after,
+.ai-card.activation-reversing .ai-card__portrait::after {
+  opacity: .72;
+  border-color: rgba(255,72,84,.86);
+  box-shadow: 0 0 18px rgba(255,72,84,.32);
+}
+
+.ai-card.activation-complete .ai-card__portrait::before,
+.ai-card.activation-reversing .ai-card__portrait::before {
+  opacity: .54;
+  border-color: rgba(255,72,84,.76);
+  box-shadow: 0 0 24px rgba(255,72,84,.24);
+}
+
+.ai-card.activation-complete .ai-card__portrait span,
+.ai-card.activation-reversing .ai-card__portrait span {
+  color: #ff6371;
+  text-shadow:
+    0 0 20px rgba(255,72,84,.7),
+    0 0 44px rgba(255,72,84,.36);
+}
+
+.ai-card.activation-complete .ai-card__body,
+.ai-card.activation-reversing .ai-card__body {
+  border-top-color: rgba(255,72,84,.54);
+  background: linear-gradient(180deg, transparent, rgba(45,4,12,.54));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-card__activation path { transition: none; }
+}

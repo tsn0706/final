@@ -1,0 +1,210 @@
+.background-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  contain: layout style paint;
+}
+
+.bg-dim {
+  z-index: 0;
+}
+
+.hud-top,
+.battle-stage,
+.bottom-menu,
+.debug-panel,
+.loading-screen,
+.lobby-screen,
+.pause-overlay,
+.settings-dialog {
+  position: relative;
+  z-index: 2;
+}
+
+/* 背景方塊存在於遊戲面板後方：會穿越畫面，但被 Board / Hold / Next / Stats / Garbage 的塗層蓋住。 */
+.mini-panel,
+.battle-stats,
+.garbage-meter {
+  background-color: rgba(7, 11, 20, .92);
+  backdrop-filter: blur(2px);
+}
+
+/* canvas 本身保持透明；正式可視棋盤由 render.js 只在 20 格可視區繪製底色，
+   避免上方出生區 21~23 層出現整塊黑色矩形。 */
+.board-shell canvas {
+  background-color: transparent !important;
+}
+
+.hold-panel,
+.next-panel {
+  box-shadow:
+    0 0 0 1px rgba(255,255,255,.10),
+    0 16px 32px rgba(0,0,0,.34),
+    inset 0 0 26px rgba(255,255,255,.04);
+}
+
+.bg-piece {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--piece-size);
+  height: var(--piece-size);
+  opacity: var(--render-opacity, var(--piece-opacity));
+  mix-blend-mode: screen;
+  will-change: transform, filter, opacity;
+  filter:
+    drop-shadow(0 0 calc((var(--glow) * .45 + 5) * 1px) rgba(var(--piece-rgb), .48))
+    drop-shadow(0 0 calc((var(--glow) * .42 + 10) * 1px) rgba(var(--piece-rgb), .22));
+  transition: filter 120ms linear, opacity 180ms linear;
+}
+
+.bg-piece__trail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: calc(.24 + var(--trail) * .20);
+  filter: blur(calc(.18px + var(--trail) * .16px));
+  transform-origin: 50% 50%;
+}
+
+.bg-piece__ghost {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+.bg-piece__ghost--1 {
+  transform: translate3d(calc(var(--trail-x) * 1), calc(var(--trail-y) * 1), 0) scale(.992);
+  opacity: calc(.42 + var(--trail) * .16);
+}
+
+.bg-piece__ghost--2 {
+  transform: translate3d(calc(var(--trail-x) * 2), calc(var(--trail-y) * 2), 0) scale(.972);
+  opacity: calc(.28 + var(--trail) * .10);
+}
+
+.bg-piece__ghost--3 {
+  transform: translate3d(calc(var(--trail-x) * 3), calc(var(--trail-y) * 3), 0) scale(.948);
+  opacity: calc(.17 + var(--trail) * .07);
+}
+
+.bg-piece__ghost--4 {
+  transform: translate3d(calc(var(--trail-x) * 4), calc(var(--trail-y) * 4), 0) scale(.922);
+  opacity: calc(.09 + var(--trail) * .045);
+}
+
+.bg-piece--far .bg-piece__trail {
+  opacity: calc(.10 + var(--trail) * .055);
+  filter: blur(.9px);
+}
+
+.bg-piece--mid .bg-piece__trail {
+  opacity: calc(.24 + var(--trail) * .12);
+}
+
+.bg-piece--near .bg-piece__trail {
+  opacity: calc(.30 + var(--trail) * .14);
+}
+
+.bg-piece__ghost-cell {
+  position: absolute;
+  width: 25%;
+  height: 25%;
+  border: 1px solid rgba(var(--piece-rgb), .58);
+  background:
+    linear-gradient(135deg, rgba(255,255,255,.18), rgba(255,255,255,.025)),
+    rgba(var(--piece-rgb), .48);
+  box-shadow:
+    0 0 6px rgba(var(--piece-rgb), .40),
+    inset 0 0 8px rgba(var(--piece-rgb), .20);
+}
+
+.bg-piece__cell {
+  position: absolute;
+  width: 25%;
+  height: 25%;
+  border: 1px solid rgba(var(--piece-rgb), .82);
+  background:
+    linear-gradient(135deg, rgba(255,255,255,.36), rgba(255,255,255,.05)),
+    rgba(var(--piece-rgb), .66);
+  box-shadow:
+    inset 0 0 13px rgba(255,255,255,.14),
+    inset 0 0 12px rgba(var(--piece-rgb), .22),
+    0 0 calc((var(--glow) * .65 + 5) * 1px) rgba(var(--piece-rgb), .62),
+    0 0 calc((var(--glow) * 1.10 + 10) * 1px) rgba(var(--piece-rgb), .25);
+}
+
+.bg-piece.is-hovered {
+  opacity: min(1, calc(var(--render-opacity, var(--piece-opacity)) + 0.18));
+  filter:
+    drop-shadow(0 0 calc((var(--glow) * .70 + 18) * 1px) rgba(var(--piece-rgb), .78))
+    drop-shadow(0 0 calc((var(--glow) * .95 + 28) * 1px) rgba(var(--piece-rgb), .34));
+}
+
+.bg-piece.is-hovered .bg-piece__cell {
+  border-color: rgba(var(--piece-rgb), 1);
+  background:
+    linear-gradient(135deg, rgba(255,255,255,.48), rgba(255,255,255,.09)),
+    rgba(var(--piece-rgb), .74);
+}
+
+.bg-piece.is-attacked {
+  opacity: min(1, calc(var(--render-opacity, var(--piece-opacity)) + 0.12));
+}
+
+.bg-piece.is-attacked .bg-piece__cell {
+  border-width: 2px;
+}
+
+.background-layer.bg-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  background:
+    radial-gradient(circle at 50% 52%, rgba(88,183,255,.36), transparent 44%),
+    radial-gradient(circle at 50% 52%, rgba(199,125,255,.23), transparent 58%);
+  animation: bgPulse 620ms ease-out both;
+}
+
+.background-layer.bg-perfect-clear::after {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255,255,255,.52), transparent 34%),
+    radial-gradient(circle at 50% 50%, rgba(88,217,255,.34), transparent 62%);
+  animation: bgPerfectClear 900ms ease-out both;
+}
+
+@keyframes bgPulse {
+  0% { opacity: 0; transform: scale(.94); }
+  16% { opacity: .98; }
+  58% { opacity: .34; }
+  100% { opacity: 0; transform: scale(1.15); }
+}
+
+@keyframes bgPerfectClear {
+  0% { opacity: 0; transform: scale(.88); }
+  18% { opacity: 1; }
+  64% { opacity: .42; }
+  100% { opacity: 0; transform: scale(1.24); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-piece { transition: none; }
+  .bg-piece__trail { display: none; }
+}
+
+/* Phase 3 canvas renderer: one canvas replaces many .bg-piece DOM nodes. */
+.background-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}

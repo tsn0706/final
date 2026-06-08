@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>headtris</title>
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+  <div id="background-layer" class="background-layer" aria-hidden="true"></div>
+  <div class="bg-dim"></div>
+
+  <div id="all-clear-effect" class="all-clear-effect hidden" aria-hidden="true">
+    <div class="all-clear-effect__burst"></div>
+    <div class="all-clear-effect__shine"></div>
+    <div class="all-clear-effect__text"><span>ALL</span><span>CLEAR</span></div>
+  </div>
+
+  <div id="loading-screen" class="loading-screen">
+    <div class="loading-card loading-terminal">
+      <div class="loading-kicker">SYSTEM BOOT</div>
+      <div class="loading-title">HEADTRIS</div>
+      <div class="loading-t-core" aria-hidden="true">
+        <i></i><i></i><i></i><i></i>
+      </div>
+      <div id="loading-text" class="loading-text">DEPLOYING AI CORE</div>
+      <div class="loading-bar" id="loading-bar" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+        <div id="loading-bar-fill"></div>
+      </div>
+      <div id="loading-sub" class="loading-sub">INITIALIZING PLAYFIELD</div>
+    </div>
+  </div>
+
+  <div id="lobby-screen" class="lobby-screen hidden">
+    <section class="arena-shell" aria-label="AI Arena Lobby">
+      <div class="arena-header">
+        <div>
+          <div class="arena-kicker">AI TERMINAL</div>
+          <h1>AI ARENA</h1>
+          <p class="arena-subtitle">Select your opponent</p>
+        </div>
+        <button id="btn-lobby-settings" class="arena-settings-btn">SETTINGS</button>
+      </div>
+
+      <div class="arena-layout">
+        <div class="arena-cards" aria-label="AI selection cards">
+          <article class="ai-card selected" data-ai-card="no-tspin">
+            <div class="ai-card__scanline"></div>
+            <svg class="ai-card__activation" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path data-step="1" d="M50 41 L50 61" />
+              <path data-step="2" d="M28 31 H72 V76 H28 V31" />
+              <path data-step="3" d="M32 36 V72 M68 36 V72" />
+              <path data-step="4" d="M50 9 L100 50 L50 91 L0 50 Z" />
+              <path data-step="5" d="M8 6 H92" />
+              <path data-step="6" d="M5 4 H95 V92 H5 V4" />
+              <path data-step="7" d="M5 88 H95 M5 96 H95" />
+            </svg>
+            <div class="ai-card__portrait ai-card__portrait--stacker"><span>I</span></div>
+            <div class="ai-card__body">
+              <h2>40L Player</h2>
+              <p>Sprint Trainer</p>
+            </div>
+          </article>
+
+          <article class="ai-card" data-ai-card="cheese-digger">
+            <div class="ai-card__scanline"></div>
+            <svg class="ai-card__activation" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path data-step="1" d="M50 41 L50 61" />
+              <path data-step="2" d="M28 31 H72 V76 H28 V31" />
+              <path data-step="3" d="M32 36 V72 M68 36 V72" />
+              <path data-step="4" d="M50 9 L100 50 L50 91 L0 50 Z" />
+              <path data-step="5" d="M8 6 H92" />
+              <path data-step="6" d="M5 4 H95 V92 H5 V4" />
+              <path data-step="7" d="M5 88 H95 M5 96 H95" />
+            </svg>
+            <div class="ai-card__portrait ai-card__portrait--cheese">
+              <svg class="cheese-triangle-icon" viewBox="0 0 120 120" aria-hidden="true">
+                <path class="cheese-triangle-fill" d="M60 14 L104 96 H16 Z" />
+                <path class="cheese-triangle-cut cheese-triangle-cut--left" d="M60 14 L48 96" />
+                <path class="cheese-triangle-cut cheese-triangle-cut--right" d="M60 14 L74 96" />
+                <path class="cheese-triangle-cut cheese-triangle-cut--base" d="M32 72 H88" />
+                <path class="cheese-triangle-edge" d="M60 14 L104 96 H16 Z" />
+              </svg>
+            </div>
+            <div class="ai-card__body">
+              <h2>Cheese Digger</h2>
+              <p>Downstack Specialist</p>
+            </div>
+          </article>
+
+          <article class="ai-card" data-ai-card="cold-clear">
+            <div class="ai-card__scanline"></div>
+            <svg class="ai-card__activation" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path data-step="1" d="M50 41 L50 61" />
+              <path data-step="2" d="M28 31 H72 V76 H28 V31" />
+              <path data-step="3" d="M32 36 V72 M68 36 V72" />
+              <path data-step="4" d="M50 9 L100 50 L50 91 L0 50 Z" />
+              <path data-step="5" d="M8 6 H92" />
+              <path data-step="6" d="M5 4 H95 V92 H5 V4" />
+              <path data-step="7" d="M5 88 H95 M5 96 H95" />
+            </svg>
+            <div class="ai-card__portrait ai-card__portrait--cold"><span>⬢</span></div>
+            <div class="ai-card__body">
+              <h2>Cold Clear</h2>
+              <p>Reference AI</p>
+            </div>
+          </article>
+
+          <article class="ai-card locked" data-ai-card="rl-prototype" aria-disabled="true">
+            <div class="ai-card__scanline"></div>
+            <svg class="ai-card__activation" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path data-step="1" d="M50 41 L50 61" />
+              <path data-step="2" d="M28 31 H72 V76 H28 V31" />
+              <path data-step="3" d="M32 36 V72 M68 36 V72" />
+              <path data-step="4" d="M50 9 L100 50 L50 91 L0 50 Z" />
+              <path data-step="5" d="M8 6 H92" />
+              <path data-step="6" d="M5 4 H95 V92 H5 V4" />
+              <path data-step="7" d="M5 88 H95 M5 96 H95" />
+            </svg>
+            <div class="ai-card__portrait ai-card__portrait--unknown"><span>?</span></div>
+            <div class="ai-card__body">
+              <h2>???</h2>
+              <p>Training...</p>
+            </div>
+          </article>
+        </div>
+
+        <aside class="arena-detail" aria-label="AI profile and match settings">
+          <div class="arena-detail__status arena-profile-module" id="arena-detail-status">STATUS : READY</div>
+          <div class="arena-profile-module arena-profile-heading">
+            <h2 id="arena-detail-name">40L Player</h2>
+            <p id="arena-detail-subtitle" class="arena-detail__subtitle">Sprint Trainer</p>
+          </div>
+
+          <div class="arena-profile-grid arena-profile-module">
+            <div class="arena-profile-spec"><span>TYPE</span><strong id="arena-meta-type">SPRINT TRAINER</strong></div>
+            <div class="arena-profile-spec"><span>STYLE</span><strong id="arena-meta-style">STACKING / TETRIS</strong></div>
+            <div class="arena-profile-spec"><span>T-SPIN</span><strong id="arena-meta-tspin">DISABLED</strong></div>
+          </div>
+
+          <p id="arena-detail-description" class="arena-detail__description arena-profile-module"></p>
+
+          <div class="arena-pps-panel arena-profile-module">
+            <div class="arena-section-title">AI PPS</div>
+            <button id="arena-pps-line" class="arena-terminal-value-line" type="button" aria-label="AI PPS. Double click to edit.">
+              <span class="arena-terminal-readout">
+                <span class="arena-terminal-label">AI PPS</span>
+                <span id="arena-pps-value" class="arena-terminal-value">1.5</span>
+                <span id="arena-pps-cursor" class="arena-terminal-cursor" aria-hidden="true" hidden>_</span>
+              </span>
+              <span id="arena-pps-charge" class="arena-terminal-charge" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <button id="btn-arena-start" class="arena-start-btn arena-profile-module">DEPLOY AI</button>
+        </aside>
+      </div>
+    </section>
+  </div>
+
+  <div id="pause-overlay" class="pause-overlay hidden">
+    <div class="pause-card">
+      <h2 class="pause-title" data-label="PAUSED">PAUSED</h2>
+      <div class="pause-state-bg" aria-hidden="true">PAUSE STATE · SYSTEM HALTED · PAUSE STATE · SYSTEM HALTED</div>
+      <button id="btn-resume-overlay" class="pause-i-btn" data-label="RESUME MATCH"><span>RESUME MATCH</span></button>
+      <button id="btn-restart-overlay" class="pause-i-btn" data-label="RESTART MATCH"><span>RESTART MATCH</span></button>
+      <button id="btn-settings-overlay" class="pause-i-btn" data-label="SETTINGS"><span>SETTINGS</span></button>
+      <button id="btn-back-lobby-overlay" class="pause-i-btn" data-label="RETURN TO LOBBY"><span>RETURN TO LOBBY</span></button>
+    </div>
+  </div>
+
+  <aside id="debug-panel" class="debug-panel collapsed" aria-label="System monitor">
+    <button id="btn-debug-toggle" class="debug-toggle" type="button">SYSTEM MONITOR</button>
+    <div class="debug-content">
+      <div class="debug-header">
+        <span class="debug-kicker">DEBUG STREAM</span>
+        <h3>SYSTEM MONITOR</h3>
+      </div>
+      <div class="debug-grid">
+        <section class="debug-module debug-module--developer" data-debug-module="developer">
+          <h4 id="debug-title-developer">DEVELOPER</h4>
+          <pre id="debug-developer" class="debug-module-body">Waiting for data...</pre>
+        </section>
+        <section class="debug-module" data-debug-module="you">
+          <h4 id="debug-title-you">YOU</h4>
+          <pre id="debug-you" class="debug-module-body">Waiting for data...</pre>
+        </section>
+        <section class="debug-module" data-debug-module="ai">
+          <h4 id="debug-title-ai">AI</h4>
+          <pre id="debug-ai" class="debug-module-body">Waiting for data...</pre>
+        </section>
+        <section class="debug-module" data-debug-module="settings">
+          <h4 id="debug-title-settings">SETTINGS</h4>
+          <pre id="debug-settings" class="debug-module-body">Waiting for data...</pre>
+        </section>
+      </div>
+    </div>
+  </aside>
+
+  <header class="hud-top">
+    <div class="brand">
+      <b>headtris</b>
+      <span>40×10 matrix / 20 visible / SRS+ / 180</span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-menu" class="hud-action-btn hud-action-btn--tcore">Menu<span class="t-core" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
+      <button id="btn-exit" class="hud-action-btn hud-action-btn--tcore">Exit<span class="t-core" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
+      <button id="btn-ai-toggle" class="hud-action-btn hud-action-btn--tcore">AI:ON<span class="t-core" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
+      <button id="btn-settings-top" class="hud-action-btn hud-action-btn--tcore">Settings<span class="t-core" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
+      <span id="backend-status" class="backend-status">Connection:Checking</span>
+    </div>
+  </header>
+
+
+  <div id="match-score-hud" class="match-score-hud hidden" aria-live="polite">
+    <div id="match-round-label" class="match-score-hud__round">ROUND 01</div>
+    <div class="match-score-hud__scores">
+      <span class="match-score-hud__name">YOU</span>
+      <b id="match-score-you">0</b>
+      <span class="match-score-hud__divider">:</span>
+      <b id="match-score-ai">0</b>
+      <span id="match-score-ai-name" class="match-score-hud__name">AI</span>
+    </div>
+    <div id="match-round-state" class="match-score-hud__state">MATCH ACTIVE</div>
+  </div>
+
+  <main class="battle-stage">
+    <section class="player-field left-field">
+      <aside class="info-column">
+        <div class="mini-panel hold-panel">
+          <div class="panel-title">HOLD</div>
+          <canvas id="player-hold" width="156" height="110"></canvas>
+        </div>
+        <div class="clear-status-panel" id="player-clear-status" aria-label="Player clear status"></div>
+        <div class="battle-stats side-stats compact-match-stats">
+          <div class="stat-line"><span>PIECES</span><b id="player-pieces">0</b><em id="player-pps">0.00/S</em></div>
+          <div class="stat-line"><span>ATTACK</span><b id="player-attack">0</b><em id="player-apm">0.00/M</em></div>
+          <div class="stat-line"><span>TIME</span><b id="player-time">0:00.000</b></div>
+        </div>
+      </aside>
+
+      <aside class="garbage-column" aria-label="Player garbage queue">
+        <div class="garbage-title">GARBAGE</div>
+        <div class="garbage-meter" id="player-garbage-meter" aria-label="Player garbage meter">
+          <div class="garbage-packets"></div>
+          <div class="garbage-cap-line"></div>
+          <div class="garbage-overflow"></div>
+        </div>
+      </aside>
+
+      <section class="board-shell">
+        <canvas id="player-board" width="300" height="690"></canvas>
+        <div class="nameplate" id="player-status">PLAYER</div>
+
+      </section>
+
+      <aside class="next-column">
+        <div class="mini-panel next-panel">
+          <div class="panel-title">NEXT</div>
+          <canvas id="player-next" width="150" height="500"></canvas>
+        </div>
+      </aside>
+    </section>
+
+    <section class="player-field right-field">
+      <aside class="info-column">
+        <div class="mini-panel hold-panel">
+          <div class="panel-title">HOLD</div>
+          <canvas id="ai-hold" width="156" height="110"></canvas>
+        </div>
+        <div class="clear-status-panel" id="ai-clear-status" aria-label="AI clear status"></div>
+        <div class="battle-stats side-stats compact-match-stats">
+          <div class="stat-line"><span>PIECES</span><b id="ai-pieces">0</b><em id="ai-pps">0.00/S</em></div>
+          <div class="stat-line"><span>ATTACK</span><b id="ai-attack">0</b><em id="ai-apm">0.00/M</em></div>
+          <div class="stat-line"><span>TIME</span><b id="ai-time">0:00.000</b></div>
+        </div>
+      </aside>
+
+      <aside class="garbage-column" aria-label="AI garbage queue">
+        <div class="garbage-title">GARBAGE</div>
+        <div class="garbage-meter" id="ai-garbage-meter" aria-label="AI garbage meter">
+          <div class="garbage-packets"></div>
+          <div class="garbage-cap-line"></div>
+          <div class="garbage-overflow"></div>
+        </div>
+      </aside>
+
+      <section class="board-shell">
+        <canvas id="ai-board" width="300" height="690"></canvas>
+        <div class="nameplate" id="ai-status">AI</div>
+
+      </section>
+
+      <aside class="next-column">
+        <div class="mini-panel next-panel">
+          <div class="panel-title">NEXT</div>
+          <canvas id="ai-next" width="150" height="500"></canvas>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="bottom-menu">
+    <div class="rotation-debug" id="rotation-debug">ROT: -</div>
+    <div class="log" id="log"></div>
+  </footer>
+
+  <dialog id="settings-dialog" class="settings-dialog">
+    <form method="dialog" class="settings-window">
+      <div class="tabbar">
+        <button type="button" class="tab active" data-tab="keys">KEYS</button>
+        <button type="button" class="tab" data-tab="game">GAME</button>
+        <button type="button" class="tab" data-tab="graphics">GRAPHICS</button>
+        <button type="button" id="btn-close-settings" class="close-btn">×</button>
+      </div>
+
+      <section class="tab-page active" data-page="keys">
+        <h2>KEY CONFIG</h2>
+        <div id="keybinds" class="keybinds"></div>
+      </section>
+
+      <section class="tab-page" data-page="game">
+        <h2>GAMEPLAY CONFIG</h2>
+        <div class="settings-form">
+          <div class="setting-row">
+            <label for="das-ms">AUTO SHIFT DELAY<br>(DAS):</label>
+            <input id="das-ms" type="number" min="0" max="500" step="5" value="167" />
+            <span class="setting-note">TF DAS | NullpoMino</span>
+          </div>
+          <div class="setting-row">
+            <label for="arr-ms">AUTO REPEAT RATE<br>(ARR):</label>
+            <input id="arr-ms" type="number" min="0" max="200" step="1" value="33" />
+            <span class="setting-note">TF ARR</span>
+          </div>
+          <div class="setting-row">
+            <label for="ai-pps-input">AI SPEED<br>(PPS):</label>
+            <input id="ai-pps-input" type="number" min="0.8" max="8" step="0.1" value="1.5" />
+            <span class="setting-note">Current AI PPS: <b id="ai-pps-value">1.5</b></span>
+          </div>
+          <div class="setting-row">
+            <label for="gravity-ms">NATURAL GRAVITY<br>(Gravity):</label>
+            <input id="gravity-ms" type="number" min="50" max="2000" step="50" value="800" />
+            <span class="setting-note">Lower values make pieces fall faster.</span>
+          </div>
+          <div class="setting-row radio-row terminal-choice-row">
+            <span class="row-label">SDF</span>
+            <div class="radio-group terminal-segment-group" id="sdf-radios">
+              <label><input type="radio" name="sdf-mode" value="slow"><span>5x</span></label>
+              <label><input type="radio" name="sdf-mode" value="medium"><span>35x</span></label>
+              <label><input type="radio" name="sdf-mode" value="fast"><span>70x</span></label>
+              <label><input type="radio" name="sdf-mode" value="extreme"><span>100x</span></label>
+              <label><input type="radio" name="sdf-mode" value="instant"><span>∞</span></label>
+            </div>
+          </div>
+          <div class="setting-row radio-row terminal-choice-row">
+            <span class="row-label">SHADOW</span>
+            <label class="checkbox-row compact terminal-toggle"><input id="shadow-enabled" type="checkbox" /><span>ON</span></label>
+          </div>
+        </div>
+        <p class="hint">DAS is the delay before auto-shift. ARR is the repeat interval. SDF controls soft-drop speed. Lock delay is system-fixed. Changes are applied only after SAVE CONFIG.</p>
+      </section>
+
+      <section class="tab-page" data-page="graphics">
+        <h2>GRAPHICS CONFIG</h2>
+        <div class="settings-form graphics-settings-form">
+          <div class="setting-row radio-row terminal-choice-row graphics-choice-row">
+            <span class="row-label">EFFECTS QUALITY</span>
+            <input id="effects-quality" type="hidden" value="high" />
+            <div class="radio-group terminal-segment-group graphics-segment-group" data-hidden-input="effects-quality">
+              <label><input type="radio" name="effects-quality-choice" value="low"><span>LOW</span></label>
+              <label><input type="radio" name="effects-quality-choice" value="medium"><span>MED</span></label>
+              <label><input type="radio" name="effects-quality-choice" value="high"><span>HIGH</span></label>
+              <label><input type="radio" name="effects-quality-choice" value="ultra"><span>ULTRA</span></label>
+              <label><input type="radio" name="effects-quality-choice" value="off"><span>OFF</span></label>
+            </div>
+            <span class="setting-note">Controls particle density, trails and effect intensity only.</span>
+          </div>
+          <div class="setting-row radio-row terminal-choice-row graphics-choice-row">
+            <span class="row-label">BACKGROUND DENSITY</span>
+            <input id="background-density" type="hidden" value="75" />
+            <div class="radio-group terminal-segment-group graphics-segment-group" data-hidden-input="background-density">
+              <label><input type="radio" name="background-density-choice" value="25"><span>25%</span></label>
+              <label><input type="radio" name="background-density-choice" value="50"><span>50%</span></label>
+              <label><input type="radio" name="background-density-choice" value="75"><span>75%</span></label>
+              <label><input type="radio" name="background-density-choice" value="100"><span>100%</span></label>
+            </div>
+            <span class="setting-note">Lower values reduce background block count.</span>
+          </div>
+          <div class="setting-row radio-row terminal-choice-row"><span class="row-label">BACKGROUND</span><label class="checkbox-row compact terminal-toggle"><input id="graphics-background-blocks" type="checkbox" /><span>ON</span></label></div>
+          <div class="setting-row radio-row terminal-choice-row"><span class="row-label">BG COLLISION</span><label class="checkbox-row compact terminal-toggle"><input id="graphics-background-collision" type="checkbox" /><span>ON</span></label></div>
+          <div class="setting-row radio-row terminal-choice-row"><span class="row-label">MOUSE BG HITBOX</span><label class="checkbox-row compact terminal-toggle"><input id="graphics-background-mouse-interaction" type="checkbox" /><span>ON</span></label></div>
+          <div class="setting-row radio-row terminal-choice-row"><span class="row-label">TRAILS</span><label class="checkbox-row compact terminal-toggle"><input id="graphics-trails" type="checkbox" /><span>ON</span></label></div>
+          <div class="setting-row radio-row terminal-choice-row"><span class="row-label">GLOW</span><label class="checkbox-row compact terminal-toggle"><input id="graphics-glow" type="checkbox" /><span>ON</span></label></div>
+          <div class="setting-row radio-row terminal-choice-row"><span class="row-label">SCREEN SHAKE</span><label class="checkbox-row compact terminal-toggle"><input id="graphics-screen-shake" type="checkbox" /><span>ON</span></label></div>
+          <div class="setting-row radio-row terminal-choice-row"><span class="row-label">GARBAGE ANIM</span><label class="checkbox-row compact terminal-toggle"><input id="graphics-garbage-animations" type="checkbox" /><span>ON</span></label></div>
+        </div>
+        <p class="hint">Effects Quality only controls visual intensity. Toggle Background, BG Collision, Mouse BG Hitbox and other systems independently. Changes are applied only after SAVE CONFIG.</p>
+      </section>
+
+      <div class="dialog-actions">
+        <button type="button" id="btn-save-settings">SAVE CONFIG</button>
+        <button type="button" id="btn-reset-settings">RESET ALL</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+.attack-energy-effect {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  overflow: hidden;
+}
+.attack-energy-effect.hidden { display: none; }
+
+.attack-energy-bolt {
+  position: absolute;
+  transform-origin: 0 50%;
+  transform: rotate(var(--attack-angle, 0deg)) scaleX(0);
+  border-radius: 999px;
+  background: linear-gradient(90deg,
+    transparent 0%,
+    rgba(93, 218, 255, .45) 16%,
+    rgba(255, 255, 255, .98) 54%,
+    rgba(147, 94, 255, .62) 78%,
+    transparent 100%);
+  box-shadow:
+    0 0 16px rgba(98, 220, 255, .52),
+    0 0 28px rgba(171, 98, 255, .24);
+  filter: blur(.15px);
+  animation: attackEnergyBolt 340ms cubic-bezier(.16,.86,.2,1) forwards;
+}
+
+.attack-energy-flare {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 1px solid rgba(166, 232, 255, .8);
+  background: rgba(88, 220, 255, .18);
+  box-shadow: 0 0 22px rgba(112, 225, 255, .64), inset 0 0 14px rgba(255,255,255,.16);
+  transform: rotate(45deg) scale(.2);
+  opacity: 0;
+  animation: attackEnergyFlare 360ms ease-out forwards;
+}
+
+@keyframes attackEnergyBolt {
+  0% { opacity: 0; transform: rotate(var(--attack-angle, 0deg)) scaleX(0); filter: blur(2px); }
+  14% { opacity: .96; }
+  74% { opacity: .94; filter: blur(.15px); }
+  100% { opacity: 0; transform: rotate(var(--attack-angle, 0deg)) scaleX(1); filter: blur(2px); }
+}
+
+@keyframes attackEnergyFlare {
+  0% { opacity: 0; transform: rotate(45deg) scale(.2); }
+  24% { opacity: .95; }
+  100% { opacity: 0; transform: rotate(135deg) scale(1.9); }
+}

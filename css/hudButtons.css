@@ -1,0 +1,141 @@
+/* V36 button language: purple T-core HUD buttons + cyan I-piece pause buttons. */
+.hud-action-btn {
+  --t-core-color: 199, 125, 255;
+  position: relative;
+  min-width: 74px;
+  min-height: 42px;
+  padding: 8px 12px 15px;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid rgba(var(--t-core-color), .22);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.11), rgba(255,255,255,.03)),
+    rgba(8, 8, 14, .62);
+  color: rgba(255,255,255,.90);
+  text-shadow: 0 1px 0 rgba(0,0,0,.8);
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.06),
+    0 0 0 rgba(var(--t-core-color), 0);
+  transition: border-color 180ms ease, background 180ms ease, color 180ms ease, transform 120ms ease, box-shadow 180ms ease;
+}
+
+.hud-action-btn::before,
+.hud-action-btn::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  opacity: .45;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.hud-action-btn::before {
+  inset: 5px;
+  border: 1px solid rgba(var(--t-core-color), .13);
+}
+
+.hud-action-btn::after {
+  left: 50%;
+  bottom: 5px;
+  width: 42px;
+  height: 1px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, transparent, rgba(var(--t-core-color), .45), transparent);
+}
+
+.hud-action-btn:hover,
+.hud-action-btn.tcore-held,
+.hud-action-btn.ai-core-on {
+  filter: none;
+  color: #fff;
+  border-color: rgba(var(--t-core-color), .76);
+  background:
+    radial-gradient(circle at 50% 72%, rgba(var(--t-core-color), .18), transparent 42%),
+    linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,.04)),
+    rgba(10, 8, 18, .78);
+  box-shadow:
+    0 0 14px rgba(var(--t-core-color), .22),
+    inset 0 0 18px rgba(var(--t-core-color), .08);
+}
+
+.hud-action-btn:active {
+  transform: translateY(2px) scale(.985);
+}
+
+.hud-action-btn:hover::before,
+.hud-action-btn.tcore-held::before,
+.hud-action-btn.ai-core-on::before { opacity: .88; }
+.hud-action-btn:hover::after,
+.hud-action-btn.tcore-held::after,
+.hud-action-btn.ai-core-on::after { opacity: 1; transform: translateX(-50%) scaleX(1.18); }
+
+.t-core {
+  --tcore-rot: 0deg;
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 20px;
+  height: 15px;
+  transform: translateX(-50%) rotate(var(--tcore-rot));
+  transform-origin: 50% 50%;
+  opacity: .44;
+  filter: drop-shadow(0 0 4px rgba(var(--t-core-color), .30));
+  transition: opacity 170ms ease, filter 170ms ease, transform 360ms cubic-bezier(.16,.88,.22,1);
+  pointer-events: none;
+}
+
+.t-core i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background: rgba(var(--t-core-color), .62);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.18);
+}
+.t-core i:nth-child(1) { left: 0; top: 0; }
+.t-core i:nth-child(2) { left: 7px; top: 0; }
+.t-core i:nth-child(3) { left: 14px; top: 0; }
+.t-core i:nth-child(4) { left: 7px; top: 7px; }
+
+.hud-action-btn:hover .t-core,
+.hud-action-btn.tcore-held .t-core,
+.hud-action-btn.ai-core-on .t-core,
+.hud-action-btn.tcore-pressing .t-core,
+.hud-action-btn.tcore-pulse .t-core {
+  opacity: 1;
+  filter: drop-shadow(0 0 8px rgba(var(--t-core-color), .82)) drop-shadow(0 0 18px rgba(var(--t-core-color), .38));
+}
+
+.hud-action-btn.tcore-pressing .t-core {
+  animation: tcore-spin-press 460ms cubic-bezier(.16,.88,.22,1) both;
+}
+
+.hud-action-btn.tcore-held .t-core,
+.hud-action-btn.ai-core-on .t-core { --tcore-rot: 180deg; }
+.hud-action-btn.ai-core-off .t-core { --tcore-rot: 0deg; }
+
+.hud-action-btn.tcore-release .t-core {
+  animation: tcore-spin-release 460ms cubic-bezier(.22,.7,.18,1) both;
+}
+
+.hud-action-btn.tcore-pulse .t-core {
+  animation: tcore-small-pulse 220ms ease-out both;
+}
+
+@keyframes tcore-spin-press {
+  0% { transform: translateX(-50%) rotate(var(--tcore-rot, 0deg)) scale(1); }
+  48% { transform: translateX(-50%) rotate(calc(var(--tcore-rot, 0deg) + 112deg)) scale(1.12); }
+  100% { transform: translateX(-50%) rotate(calc(var(--tcore-rot, 0deg) + 180deg)) scale(1); }
+}
+
+@keyframes tcore-spin-release {
+  0% { transform: translateX(-50%) rotate(180deg) scale(1); }
+  48% { transform: translateX(-50%) rotate(68deg) scale(1.08); }
+  100% { transform: translateX(-50%) rotate(0deg) scale(1); }
+}
+
+@keyframes tcore-small-pulse {
+  0% { transform: translateX(-50%) rotate(var(--tcore-rot, 0deg)) scale(1); }
+  50% { transform: translateX(-50%) rotate(var(--tcore-rot, 0deg)) scale(1.16); }
+  100% { transform: translateX(-50%) rotate(var(--tcore-rot, 0deg)) scale(1); }
+}
+
+

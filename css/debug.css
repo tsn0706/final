@@ -1,0 +1,259 @@
+
+.debug-panel {
+  --debug-cyan: 103, 220, 255;
+  position: fixed;
+  right: 14px;
+  top: 72px;
+  z-index: 30;
+  width: min(360px, calc(100vw - 28px));
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: rgba(230, 250, 255, .94);
+}
+
+.debug-toggle {
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 14px;
+  border: 1px solid rgba(var(--debug-cyan), .42);
+  color: rgba(230, 250, 255, .96);
+  background:
+    linear-gradient(135deg, rgba(var(--debug-cyan), .16), transparent 42%),
+    linear-gradient(180deg, rgba(12, 18, 28, .92), rgba(4, 7, 12, .96));
+  box-shadow: 0 0 18px rgba(var(--debug-cyan), .12), inset 0 0 0 1px rgba(255,255,255,.045);
+  font-size: 13px;
+  letter-spacing: .12em;
+  font-weight: 900;
+  text-transform: uppercase;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  cursor: pointer;
+}
+
+.debug-toggle:hover {
+  border-color: rgba(var(--debug-cyan), .72);
+  color: #fff;
+  box-shadow: 0 0 24px rgba(var(--debug-cyan), .22), inset 0 0 16px rgba(var(--debug-cyan), .08);
+}
+
+.debug-content {
+  position: relative;
+  margin-top: 8px;
+  padding: 14px;
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, rgba(var(--debug-cyan), .10), transparent 34%),
+    linear-gradient(180deg, rgba(8, 13, 22, .93), rgba(0, 2, 7, .96));
+  border: 1px solid rgba(var(--debug-cyan), .48);
+  box-shadow: 0 0 34px rgba(var(--debug-cyan), .16), inset 0 0 28px rgba(255,255,255,.025);
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+}
+
+.debug-content::before {
+  content: "DEBUG STREAM · SYSTEM MONITOR · DEBUG STREAM";
+  position: absolute;
+  left: -18px;
+  top: 46%;
+  transform: rotate(-8deg);
+  color: rgba(var(--debug-cyan), .035);
+  font-size: 19px;
+  letter-spacing: .32em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.debug-content::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(180deg, rgba(255,255,255,.025) 0, rgba(255,255,255,.025) 1px, transparent 1px, transparent 6px);
+  opacity: .22;
+  pointer-events: none;
+}
+
+.debug-panel.collapsed .debug-content { display: none; }
+
+.debug-header {
+  position: relative;
+  z-index: 1;
+  border-bottom: 1px solid rgba(var(--debug-cyan), .24);
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.debug-kicker {
+  display: block;
+  color: rgba(var(--debug-cyan), .78);
+  font-size: 10px;
+  letter-spacing: .22em;
+  margin-bottom: 3px;
+}
+
+.debug-content h3 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  text-shadow: 0 0 14px rgba(var(--debug-cyan), .28);
+}
+
+.debug-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 10px;
+}
+
+.debug-module {
+  border: 1px solid rgba(var(--debug-cyan), .24);
+  background: rgba(3, 9, 16, .58);
+  padding: 9px 10px;
+  min-height: 86px;
+  box-shadow: inset 0 0 16px rgba(var(--debug-cyan), .035);
+}
+
+
+.debug-module--developer {
+  border-color: rgba(var(--debug-cyan), .38);
+  background:
+    linear-gradient(135deg, rgba(var(--debug-cyan), .085), transparent 58%),
+    rgba(3, 9, 16, .62);
+}
+
+.debug-module--developer h4 {
+  color: rgba(208, 248, 255, .98);
+  text-shadow: 0 0 12px rgba(var(--debug-cyan), .22);
+}
+
+.debug-module h4 {
+  margin: 0 0 6px;
+  min-height: 1.2em;
+  color: rgba(var(--debug-cyan), .90);
+  font-size: 12px;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+
+.debug-module-body {
+  margin: 0;
+  white-space: pre-wrap;
+  color: rgba(225, 247, 255, .92);
+  font-size: 12px;
+  line-height: 1.36;
+}
+
+.debug-panel.debug-opening .debug-module {
+  animation: debug-module-boot 360ms ease both;
+}
+
+.debug-panel.debug-opening .debug-module:nth-child(2) { animation-delay: 40ms; }
+.debug-panel.debug-opening .debug-module:nth-child(3) { animation-delay: 80ms; }
+.debug-panel.debug-opening .debug-module:nth-child(4) { animation-delay: 120ms; }
+
+@keyframes debug-module-boot {
+  from { opacity: .2; filter: brightness(.75); transform: translateY(6px); }
+  to { opacity: 1; filter: brightness(1); transform: translateY(0); }
+}
+
+/* v45.1: System Monitor opens like a top-down diagnostic drawer, distinct from
+   the Settings/Pause holographic projection. */
+.debug-panel:not(.collapsed) .debug-content {
+  display: block;
+  transform-origin: 50% 0%;
+  animation: debug-drawer-open 340ms cubic-bezier(.14,.82,.18,1) both;
+}
+
+.debug-panel.collapsed .debug-content {
+  display: none;
+}
+
+.debug-panel.debug-opening .debug-module-body {
+  min-height: 7.9em;
+}
+
+.debug-panel.debug-opening .debug-module-body::after {
+  content: "";
+  display: inline-block;
+  width: .55em;
+  height: 1em;
+  margin-left: 2px;
+  border-right: 1px solid rgba(var(--debug-cyan), .72);
+  vertical-align: -0.12em;
+  animation: debugCaret 680ms steps(1) infinite;
+}
+
+@keyframes debug-drawer-open {
+  0% {
+    opacity: 0;
+    transform: scaleY(.04) translateY(-8px);
+    filter: brightness(1.6) blur(1px);
+  }
+  42% {
+    opacity: 1;
+    transform: scaleY(1.035) translateY(0);
+    filter: brightness(1.2) blur(.2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1) translateY(0);
+    filter: brightness(1) blur(0);
+  }
+}
+
+@keyframes debugCaret {
+  0%, 49% { opacity: .08; }
+  50%, 100% { opacity: 1; }
+}
+
+.headtris-fps-counter {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 9000;
+  display: none;
+  padding: 4px 8px;
+  border: 1px solid rgba(113, 224, 255, .45);
+  background: rgba(4, 9, 18, .72);
+  color: #aef4ff;
+  font: 700 12px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: .08em;
+  pointer-events: none;
+}
+.headtris-fps-counter.is-visible { display: block; }
+.headtris-perf-panel {
+  position: fixed;
+  top: 38px;
+  right: 12px;
+  z-index: 9000;
+  display: none;
+  min-width: 230px;
+  padding: 10px 12px;
+  border: 1px solid rgba(154, 120, 255, .45);
+  background: rgba(4, 7, 15, .82);
+  color: #d8efff;
+  white-space: pre;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+  box-shadow: 0 0 22px rgba(83, 154, 255, .18);
+  pointer-events: none;
+}
+.headtris-perf-panel.is-visible { display: block; }
+body.graphics-no-trails .bg-piece__trail { display: none !important; }
+body.graphics-no-glow .bg-piece,
+body.graphics-no-glow .board-shell { filter: none !important; }
+body.graphics-no-garbage-anim .garbage-segment-v23 { transition: none !important; }
+body.graphics-no-bg .background-layer { display: none !important; }
+
+/* v56: Developer diagnostics live in System Monitor, so the drawer can scroll
+   internally without reintroducing separate on-screen developer overlays. */
+.debug-content {
+  max-height: calc(100vh - 130px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--debug-cyan), .55) rgba(5, 10, 18, .35);
+}
+.debug-content::-webkit-scrollbar { width: 8px; }
+.debug-content::-webkit-scrollbar-track { background: rgba(5, 10, 18, .35); }
+.debug-content::-webkit-scrollbar-thumb { background: rgba(var(--debug-cyan), .48); border-radius: 8px; }
+.debug-panel.debug-opening .debug-module:nth-child(4) { animation-delay: 120ms; }
+.debug-module--developer .debug-module-body {
+  color: rgba(230, 250, 255, .95);
+}

@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+
+.env
+.venv/
+venv/
+
+desktop.ini
+.DS_Store
+Thumbs.db
+
+cold-clear-master/target/
+tetrio_ai_web_runner_v56_7_cold_clear_strict_debug.zip

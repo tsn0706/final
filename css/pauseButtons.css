@@ -1,0 +1,280 @@
+.pause-card {
+  --pause-cyan: 88, 217, 255;
+  position: relative;
+  width: min(660px, 90vw);
+  min-height: 420px;
+  padding: 34px 44px 42px;
+  display: grid;
+  gap: 16px;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid rgba(var(--pause-cyan), .30);
+  background:
+    linear-gradient(135deg, transparent 0 18px, rgba(14, 18, 28, .92) 18px),
+    radial-gradient(circle at 50% 18%, rgba(var(--pause-cyan), .12), transparent 38%),
+    linear-gradient(180deg, rgba(21, 23, 34, .92), rgba(4, 6, 12, .96));
+  box-shadow:
+    0 0 70px rgba(var(--pause-cyan), .14),
+    inset 0 0 34px rgba(255,255,255,.035);
+  clip-path: polygon(22px 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%, 0 22px);
+}
+
+.pause-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255,255,255,.025) 0,
+      rgba(255,255,255,.025) 1px,
+      transparent 1px,
+      transparent 5px
+    );
+  opacity: .18;
+  mix-blend-mode: screen;
+}
+
+.pause-card::after {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  z-index: -1;
+  pointer-events: none;
+  border: 1px solid rgba(var(--pause-cyan), .12);
+  box-shadow: inset 0 0 28px rgba(var(--pause-cyan), .05);
+}
+
+.pause-state-bg {
+  position: absolute;
+  inset: 62px 20px auto;
+  z-index: -1;
+  pointer-events: none;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 38px;
+  line-height: 1.8;
+  letter-spacing: .20em;
+  color: rgba(var(--pause-cyan), .035);
+  text-align: left;
+  transform: rotate(-7deg) translateY(16px);
+  white-space: normal;
+  filter: blur(.1px);
+}
+
+.pause-card .pause-title {
+  position: relative;
+  justify-self: center;
+  width: max-content;
+  min-height: 60px;
+  margin: 0 auto 12px;
+  font-size: 46px;
+  letter-spacing: 4px;
+  text-shadow:
+    0 0 18px rgba(var(--pause-cyan), .50),
+    0 1px 0 rgba(0,0,0,.75);
+}
+
+.pause-card .pause-title::after {
+  content: "";
+  position: absolute;
+  left: calc(100% + .10em);
+  top: .10em;
+  width: .42em;
+  height: .88em;
+  border-right: 2px solid rgba(var(--pause-cyan), .85);
+  opacity: 0;
+}
+
+.pause-overlay.pause-booting .pause-title::after { opacity: 1; animation: pause-caret 620ms steps(1) infinite; }
+.pause-overlay.pause-ready .pause-title::after { opacity: 0; }
+
+.pause-card .pause-i-btn {
+  --i-piece-color: var(--pause-cyan);
+  --i-block: 30px;
+  --i-wing: calc(var(--i-block) * 2);
+  position: relative;
+  min-height: 60px;
+  padding: 13px 20px;
+  overflow: visible;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255,255,255,.92);
+  text-shadow: 0 0 10px rgba(0,0,0,.65);
+  box-shadow: none;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: color 160ms ease, text-shadow 160ms ease, transform 120ms ease, opacity 180ms ease;
+}
+
+.pause-card .pause-i-btn.line-loading,
+.pause-card .pause-i-btn.line-loaded {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.pause-card .pause-i-btn span {
+  position: relative;
+  z-index: 3;
+  min-height: 1.2em;
+}
+
+.pause-card .pause-i-btn span::before {
+  content: none;
+  display: none;
+}
+
+.pause-card .pause-i-btn::before,
+.pause-card .pause-i-btn::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--i-wing);
+  height: var(--i-block);
+  opacity: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg,
+      transparent calc(50% - 1px),
+      rgba(255,255,255,.34) calc(50% - 1px),
+      rgba(255,255,255,.34) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    ),
+    rgba(var(--i-piece-color), .82);
+  box-shadow:
+    0 0 12px rgba(var(--i-piece-color), .30),
+    inset 0 0 0 1px rgba(255,255,255,.20),
+    inset calc(var(--i-block) * -1) 0 0 rgba(255,255,255,.03);
+  transition:
+    opacity 160ms ease,
+    margin-left 260ms cubic-bezier(.17,.84,.2,1),
+    transform 180ms ease,
+    box-shadow 160ms ease,
+    filter 160ms ease;
+}
+
+/* Selected state: two 2-block I-piece fragments wait close to the selected line. */
+.pause-card .pause-i-btn::before {
+  margin-left: -116px;
+  transform: translateY(-50%) scale(.92);
+}
+
+.pause-card .pause-i-btn::after {
+  margin-left: 56px;
+  transform: translateY(-50%) scale(.92);
+}
+
+.pause-card .pause-i-btn.i-selected {
+  color: #fff;
+  text-shadow: 0 0 12px rgba(var(--i-piece-color), .34), 0 1px 0 rgba(0,0,0,.7);
+}
+
+.pause-card .pause-i-btn.i-selected::before,
+.pause-card .pause-i-btn.i-selected::after {
+  opacity: .42;
+  transform: translateY(-50%) scale(1);
+}
+
+.pause-card .pause-i-btn.i-selected:hover::before { margin-left: -104px; opacity: .55; }
+.pause-card .pause-i-btn.i-selected:hover::after { margin-left: 44px; opacity: .55; }
+
+.pause-card .pause-i-btn.i-commit {
+  animation: i-harddrop-press 680ms cubic-bezier(.2,.9,.24,1) both;
+}
+
+.pause-card .pause-i-btn.i-commit span {
+  animation: i-label-flash 680ms ease both;
+}
+
+.pause-card .pause-i-btn.i-commit::before,
+.pause-card .pause-i-btn.i-commit::after {
+  opacity: .96;
+  box-shadow:
+    0 0 18px rgba(var(--i-piece-color), .62),
+    0 0 34px rgba(var(--i-piece-color), .22),
+    inset 0 0 0 1px rgba(255,255,255,.34),
+    inset calc(var(--i-block) * -1) 0 0 rgba(255,255,255,.04);
+  filter: saturate(1.15);
+}
+
+.pause-card .pause-i-btn.i-commit::before {
+  animation: i-wing-left-assemble 680ms cubic-bezier(.18,.9,.2,1) both;
+}
+
+.pause-card .pause-i-btn.i-commit::after {
+  animation: i-wing-right-assemble 680ms cubic-bezier(.18,.9,.2,1) both;
+}
+
+.pause-card .pause-i-btn:active { transform: translateY(2px); }
+
+@keyframes pause-caret {
+  0%, 49% { opacity: .1; }
+  50%, 100% { opacity: 1; }
+}
+
+@keyframes i-harddrop-press {
+  0% { transform: translateY(0); }
+  58% { transform: translateY(0); }
+  72% { transform: translateY(7px) scaleY(.94); }
+  100% { transform: translateY(0); }
+}
+
+@keyframes i-wing-left-assemble {
+  0% {
+    margin-left: -116px;
+    transform: translateY(-50%) scale(1);
+    opacity: .42;
+  }
+  55% {
+    margin-left: -76px;
+    transform: translateY(-50%) scale(1.03);
+    opacity: .9;
+  }
+  74% {
+    margin-left: -60px;
+    transform: translateY(-50%) scale(1.05);
+    opacity: 1;
+  }
+  100% {
+    margin-left: -60px;
+    transform: translateY(-50%) scale(1);
+    opacity: .98;
+  }
+}
+
+@keyframes i-wing-right-assemble {
+  0% {
+    margin-left: 56px;
+    transform: translateY(-50%) scale(1);
+    opacity: .42;
+  }
+  55% {
+    margin-left: 16px;
+    transform: translateY(-50%) scale(1.03);
+    opacity: .9;
+  }
+  74% {
+    margin-left: 0;
+    transform: translateY(-50%) scale(1.05);
+    opacity: 1;
+  }
+  100% {
+    margin-left: 0;
+    transform: translateY(-50%) scale(1);
+    opacity: .98;
+  }
+}
+
+@keyframes i-label-flash {
+  0%, 45% { text-shadow: 0 0 12px rgba(var(--i-piece-color), .34), 0 1px 0 rgba(0,0,0,.7); }
+  72% { text-shadow: 0 0 18px rgba(var(--i-piece-color), .76), 0 0 32px rgba(var(--i-piece-color), .32), 0 1px 0 rgba(0,0,0,.7); }
+  100% { text-shadow: 0 0 12px rgba(var(--i-piece-color), .34), 0 1px 0 rgba(0,0,0,.7); }
+}
+
+.hud-action-btn.tcore-ai-reverse .t-core {
+  opacity: 1;
+  animation: tcore-spin-release 460ms cubic-bezier(.22,.7,.18,1) both;
+  filter: drop-shadow(0 0 8px rgba(var(--t-core-color), .82)) drop-shadow(0 0 18px rgba(var(--t-core-color), .38));
+}

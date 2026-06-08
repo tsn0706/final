@@ -1,0 +1,83 @@
+.round-start-effect {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  overflow: hidden;
+}
+.round-start-effect.hidden { display: none; }
+
+.round-start-scan {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(0 0 100% 0);
+  animation: roundStartReveal var(--round-start-duration, 820ms) cubic-bezier(.17,.82,.22,1) forwards;
+}
+.round-start-scan::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg,
+      transparent 0%,
+      rgba(96, 221, 255, .04) 44%,
+      rgba(122, 232, 255, .22) 50%,
+      rgba(96, 221, 255, .05) 56%,
+      transparent 100%);
+  transform: translateY(100%);
+  animation: roundStartSweep var(--round-start-duration, 820ms) cubic-bezier(.17,.82,.22,1) forwards;
+  filter: drop-shadow(0 0 10px rgba(110, 225, 255, .55));
+}
+.round-start-scan::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(160, 240, 255, .86), transparent);
+  box-shadow: 0 0 18px rgba(120, 225, 255, .55);
+  transform: translateY(100%);
+  animation: roundStartLine var(--round-start-duration, 820ms) cubic-bezier(.17,.82,.22,1) forwards;
+}
+.round-start-effect--go::before,
+.round-start-effect--go::after {
+  content: "GO";
+  position: absolute;
+  top: 50%;
+  font-family: Impact, Haettenschweiler, 'Arial Narrow Bold', sans-serif;
+  font-size: clamp(38px, 4vw, 68px);
+  letter-spacing: 5px;
+  color: rgba(240, 252, 255, .96);
+  text-shadow: 0 0 18px rgba(105, 222, 255, .78), 0 0 38px rgba(120, 70, 255, .28);
+  opacity: 0;
+  animation: roundStartGo 340ms ease-out forwards;
+}
+.round-start-effect--go::before { left: 36%; transform: translate(-50%, -50%) scale(.92); }
+.round-start-effect--go::after { left: 64%; transform: translate(-50%, -50%) scale(.92); }
+
+@keyframes roundStartReveal {
+  0% { clip-path: inset(100% 0 0 0); }
+  100% { clip-path: inset(0 0 0 0); }
+}
+@keyframes roundStartSweep {
+  0% { transform: translateY(105%); opacity: .25; }
+  35% { opacity: 1; }
+  100% { transform: translateY(-105%); opacity: .15; }
+}
+@keyframes roundStartLine {
+  0% { transform: translateY(105%); opacity: .0; }
+  12% { opacity: .95; }
+  80% { opacity: .85; }
+  100% { transform: translateY(-105%); opacity: 0; }
+}
+@keyframes roundStartGo {
+  0% { opacity: 0; filter: blur(4px); }
+  25% { opacity: 1; filter: blur(0); }
+  72% { opacity: 1; }
+  100% { opacity: 0; filter: blur(3px); }
+}
+
+/* GO is rendered per-board by canvas. The round-start overlay only owns scan lines. */
+.round-start-effect--go::before,
+.round-start-effect--go::after { content: none !important; display: none !important; }

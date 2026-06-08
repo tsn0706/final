@@ -1,0 +1,285 @@
+import { Game } from './game.js';
+import { Renderer } from './render.js';
+import { BotController } from './bot.js';
+import { Settings } from './settings.js';
+import { $ } from './dom.js';
+import { playBoardFx, playTSpinReadyFx } from './fx.js';
+import { GarbageMeterController } from './garbageMeter.js';
+import { PlayerInputController } from './input.js';
+import { ScreenController } from './screens.js';
+import { SettingsPanel } from './settingsUi.js';
+import { StatsPanel } from './statsPanel.js';
+import { BackgroundSystem } from './backgroundSystem.js';
+import { AllClearEffect } from './allClearEffect.js';
+import { LobbyArena } from './lobbyArena.js';
+import { ButtonFeedback } from './buttonFeedback.js';
+import { MatchController } from './matchController.js';
+import { DebugPanel } from './debugPanel.js';
+import { MatchScoreHud } from './matchScoreHud.js';
+import { MatchEndEffect } from './matchEndEffect.js';
+import { AttackEnergyEffect } from './attackEnergyEffect.js';
+import { RoundStartEffect } from './roundStartEffect.js';
+import { PerformanceMonitor } from './performanceMonitor.js';
+import { effectsCanvas } from './effectsCanvas.js';
+
+const settings = new Settings();
+const player = new Game('YOU');
+const ai = new Game('BOT');
+const bot = new BotController();
+const background = new BackgroundSystem();
+const allClearEffect = new AllClearEffect();
+const buttonFeedback = new ButtonFeedback({ background });
+const debugPanel = new DebugPanel();
+const matchEndEffect = new MatchEndEffect();
+const attackEnergyEffect = new AttackEnergyEffect();
+const roundStartEffect = new RoundStartEffect();
+const performanceMonitor = new PerformanceMonitor({ settings });
+window.headtrisSettings = settings;
+window.headtrisPerformance = performanceMonitor;
+applyGraphicsSettings();
+
+const renderer = new Renderer({
+  playerBoard: 'player-board',
+  aiBoard: 'ai-board',
+  playerHold: 'player-hold',
+  aiHold: 'ai-hold',
+  playerNext: 'player-next',
+  aiNext: 'ai-next',
+});
+renderer.shadowEnabled = settings.shadowEnabled;
+bot.pps = settings.aiPps;
+
+const garbageMeters = new GarbageMeterController({
+  onIncrease: (prefix) => playBoardFx(prefix, 'fx-damage'),
+});
+
+const match = new MatchController({
+  player,
+  ai,
+  bot,
+  settings,
+  garbageMeters,
+  background,
+  allClearEffect,
+  log,
+  matchEndEffect,
+  attackEnergyEffect,
+  roundStartEffect,
+  performanceMonitor,
+});
+const matchScoreHud = new MatchScoreHud({ match });
+
+const screens = new ScreenController({
+  getInLobby: () => match.state.inLobby,
+  getLoadingActive: () => match.state.loadingActive,
+  getPaused: () => match.state.paused,
+  setFlags: (flags) => match.setFlags(flags),
+});
+
+const input = new PlayerInputController({
+  player,
+  settings,
+  isBlocked: () => match.isInputBlocked(),
+  onEscape: () => togglePauseWithBoot(),
+  onLock: (result) => match.handleLock(player, ai, result),
+  onTSpinReady: () => playTSpinReadyFx('player', player),
+});
+match.setInput(input);
+
+const settingsPanel = new SettingsPanel({ settings, player, ai, bot, renderer, log });
+settingsPanel.init();
+
+const statsPanel = new StatsPanel({
+  player,
+  ai,
+  settings,
+  garbageMeters,
+  getMatchStart: () => match.state.startTime,
+  getElapsedSeconds: () => match.getElapsedSeconds(),
+  getDeveloperSnapshot: () => performanceMonitor.getDebugSnapshot(),
+});
+
+debugPanel.setSnapshotProvider(() => {
+  return statsPanel.getDebugSnapshot(match.getElapsedSeconds());
+});
+
+const lobbyArena = new LobbyArena({
+  settings,
+  onStart: (profile) => {
+    match.setSelectedProfile(profile);
+    startWithLoading();
+  },
+});
+lobbyArena.init();
+match.setSelectedProfile(lobbyArena.getSelectedProfile());
+
+bindButtons();
+screens.runBootSequence(() => screens.showLobby());
+window.addEventListener('headtris:graphicsChanged', applyGraphicsSettings);
+requestAnimationFrame(loop);
+checkBackend();
+
+function bindButtons() {
+  const menuBtn = $('btn-menu');
+  const exitBtn = $('btn-exit');
+  const aiBtn = $('btn-ai-toggle');
+  const settingsBtn = $('btn-settings-top');
+  const settingsDialog = $('settings-dialog');
+
+  setHudText(aiBtn, `AI:${bot.enabled ? 'ON' : 'OFF'}`);
+  aiBtn.classList.toggle('ai-core-on', bot.enabled);
+  aiBtn.classList.toggle('ai-core-off', !bot.enabled);
+
+  menuBtn.addEventListener('click', async () => {
+    await buttonFeedback.playHudPress(menuBtn);
+    togglePauseWithBoot();
+  });
+
+  exitBtn.addEventListener('click', async () => {
+    await buttonFeedback.playHudPress(exitBtn);
+    screens.showLobby();
+  });
+
+  const toggleAiCore = async () => {
+    const nextEnabled = !bot.enabled;
+    await buttonFeedback.setAiCoreState(aiBtn, nextEnabled);
+    bot.enabled = nextEnabled;
+    setHudText(aiBtn, `AI:${bot.enabled ? 'ON' : 'OFF'}`);
+  };
+
+  aiBtn.addEventListener('click', () => toggleAiCore());
+
+  $('btn-lobby-settings').addEventListener('click', () => settingsPanel.open());
+  $('btn-debug-toggle').addEventListener('click', () => debugPanel.toggle());
+
+  settingsBtn.addEventListener('click', async () => {
+    if (settingsDialog.open) return;
+    await buttonFeedback.playHudPress(settingsBtn, { hold: true });
+    settingsPanel.open();
+  });
+  settingsDialog.addEventListener('close', () => buttonFeedback.releaseHudHold(settingsBtn));
+
+  bindPauseMenuButtons();
+  document.addEventListener('keydown', (event) => {
+    if (document.getElementById('settings-dialog')?.open) return;
+    if (event.repeat || event.code !== settings.keys.aiToggle) return;
+    event.preventDefault();
+    toggleAiCore();
+  }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.code !== settings.keys.nextRound) return;
+    if (document.getElementById('settings-dialog')?.open) return;
+    if (continueRoundIfLocked()) event.preventDefault();
+  }, true);
+
+  for (const boardId of ['player-board', 'ai-board']) {
+    const board = $(boardId);
+    if (board) board.addEventListener('click', () => continueRoundIfLocked());
+  }
+
+  buttonFeedback.init();
+}
+
+function bindPauseMenuButtons() {
+  const bindings = [
+    ['btn-resume-overlay', () => screens.setPaused(false)],
+    ['btn-restart-overlay', () => startWithLoading(true)],
+    ['btn-settings-overlay', () => settingsPanel.open()],
+    ['btn-back-lobby-overlay', () => screens.showLobby()],
+  ];
+
+  for (const [id, action] of bindings) {
+    const button = $(id);
+    button.addEventListener('click', async (event) => {
+      await buttonFeedback.playPauseButton(event.currentTarget);
+      action();
+    });
+  }
+}
+
+function togglePauseWithBoot() {
+  screens.togglePause();
+  if (screens.currentPaused()) {
+    buttonFeedback.bootPauseMenu();
+    focusFirstPauseButton();
+  } else {
+    buttonFeedback.cancelPauseBoot();
+  }
+}
+
+function focusFirstPauseButton() {
+  const firstPauseButton = document.querySelector('.pause-i-btn');
+  if (screens.currentPaused() && firstPauseButton) buttonFeedback.setPauseSelection(firstPauseButton);
+}
+
+function setHudText(button, text) {
+  if (!button) return;
+  const first = Array.from(button.childNodes).find(node => node.nodeType === Node.TEXT_NODE);
+  if (first) first.nodeValue = text;
+  else button.insertBefore(document.createTextNode(text), button.firstChild);
+}
+
+function startWithLoading(resetSeries = true) {
+  screens.runLoadingSequence(() => match.start(lobbyArena.getSelectedProfile(), { resetSeries }));
+}
+
+function continueRoundIfLocked() {
+  if (!match.state.roundLocked) return false;
+  return match.continueToNextRound();
+}
+
+function loop(now) {
+  performanceMonitor.frame(now);
+  const dt = match.beginFrame(now);
+  match.update(dt);
+  renderer.render(player, ai, match.state);
+  statsPanel.draw(now);
+  matchScoreHud.update();
+  performanceMonitor.measure('background', () => background.update(now));
+  const fxStats = effectsCanvas.getDebugStats?.() || {};
+  const bgStats = background.getDebugStats?.() || {};
+  performanceMonitor.setEntities({
+    bgBlocks: bgStats.bgDrawn ?? background.pieces?.length ?? 0,
+    particles: (fxStats.fxAllClearParticles || 0) + (fxStats.fxTSpinParticles || 0) + (fxStats.fxAllClearCells || 0) + (fxStats.fxBolts || 0) + (fxStats.fxFlares || 0),
+    trails: bgStats.bgTrails ?? 0,
+    fxUpdateFps: fxStats.fxUpdateFps || 0,
+    bgTargetFps: bgStats.bgTargetFps || 0,
+  });
+  requestAnimationFrame(loop);
+}
+
+function log(text) {
+  const div = $('log');
+  if (!div) return;
+  const line = document.createElement('div');
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+  div.prepend(line);
+}
+
+
+async function checkBackend() {
+  const el = $('backend-status');
+  if (!el) return;
+  try {
+    const res = await fetch('/api/health', { cache: 'no-store' });
+    const data = await res.json();
+    el.textContent = data.socketio ? 'Connected / Available' : 'Connected';
+    el.classList.add('ok');
+  } catch (err) {
+    el.textContent = 'Backend: offline (use runner / app.py)';
+    el.classList.add('bad');
+  }
+}
+
+function applyGraphicsSettings() {
+  const g = settings.graphics || {};
+  document.body.classList.toggle('graphics-no-bg', !g.backgroundBlocks);
+  document.body.classList.toggle('graphics-no-trails', !g.trails);
+  document.body.classList.toggle('graphics-no-glow', !g.glowEffects);
+  document.body.classList.toggle('graphics-no-garbage-anim', !g.garbageAnimations);
+  background.applyGraphics?.(g);
+  attackEnergyEffect.applyGraphics?.(g);
+  allClearEffect.applyGraphics?.(g);
+  effectsCanvas.applyGraphics?.(g);
+  performanceMonitor.paint?.(true);
+}

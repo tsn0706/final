@@ -1,0 +1,170 @@
+.hud-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: center;
+  padding: 10px 18px;
+  background: rgba(0,0,0,.48);
+  border-bottom: 1px solid rgba(255,255,255,.15);
+}
+
+.brand { display: flex; flex-direction: column; gap: 2px; letter-spacing: 1px; }
+.brand b { font-size: 18px; }
+.brand span { font-size: 12px; color: var(--muted); font-family: system-ui, sans-serif; }
+
+.top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.backend-status {
+  display: inline-flex;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.12);
+  color: var(--muted);
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+}
+.backend-status.ok { color: #72ef8f; }
+.backend-status.bad { color: var(--danger); }
+
+.battle-stage {
+  width: min(1360px, 100vw);
+  margin: 12px auto 0;
+  padding: 0 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  justify-content: center;
+  align-items: start;
+  gap: 8px;
+  overflow: visible;
+}
+
+.player-field {
+  display: grid;
+  grid-template-columns: 165px 44px 300px 150px;
+  justify-content: center;
+  gap: 8px;
+  align-items: start;
+  overflow: visible;
+}
+
+.info-column,
+.garbage-column,
+.board-shell,
+.next-column { overflow: visible; }
+
+.mini-panel {
+  position: relative;
+  background: var(--panel);
+  border: 3px solid var(--line);
+  min-height: 118px;
+}
+
+.hold-panel,
+.next-panel { margin-top: 90px; }
+
+.panel-title {
+  position: absolute;
+  top: -2px;
+  left: -3px;
+  padding: 0 8px 2px 0;
+  background: #fff;
+  color: #111;
+  font-size: 26px;
+  line-height: 1;
+  letter-spacing: 1px;
+  font-weight: 900;
+}
+
+.hold-panel canvas { margin-top: 20px; }
+.next-panel {
+  height: 516px;
+  border-right-width: 4px;
+  border-bottom-right-radius: 9px;
+}
+.next-panel canvas { margin-top: 22px; }
+
+.board-shell { position: relative; }
+.board-shell canvas {
+  display: block;
+  width: 300px;
+  height: 690px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.nameplate {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(236,243,255,.84);
+  letter-spacing: 1.7px;
+  font-weight: 850;
+  font-size: 18px;
+  text-shadow: 0 2px 5px rgba(0,0,0,.82);
+}
+
+.bottom-menu {
+  width: min(1360px, 100vw);
+  margin: 8px auto 18px;
+  padding: 0 14px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.log {
+  margin-left: 12px;
+  width: 360px;
+  max-height: 42px;
+  overflow: auto;
+  color: var(--muted);
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+}
+
+.rotation-debug {
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  color: #ffd966;
+  background: rgba(0,0,0,.55);
+  border: 1px solid rgba(255,255,255,.2);
+  padding: 4px 8px;
+  min-width: 280px;
+}
+
+@media (max-width: 1180px) {
+  .battle-stage { grid-template-columns: 1fr; gap: 20px; }
+}
+
+@media (max-width: 680px) {
+  .player-field { grid-template-columns: 112px 34px 240px 112px; gap: 5px; }
+  .board-shell canvas { width: 240px; height: 552px; }
+  .mini-panel { transform: scale(.72); transform-origin: top left; }
+}
+
+/* Hidden matrix rows 21~40: pieces only, no background frame.
+   The layer intentionally sits over the transparent spawn area but below the HUD. */
+.board-shell > .hidden-board-layer {
+  position: absolute;
+  left: 0;
+  top: var(--hidden-board-top, -510px);
+  width: 300px;
+  height: 600px;
+  pointer-events: none;
+  z-index: 3;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+.board-shell > canvas:not(.hidden-board-layer) {
+  position: relative;
+  z-index: 2;
+}
+.hud-top,
+.top-actions {
+  position: relative;
+  z-index: 40;
+}

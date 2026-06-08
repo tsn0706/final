@@ -1,0 +1,123 @@
+/* V45.1 Holographic window projection tuning */
+:root {
+  --holo-cyan: 104, 224, 255;
+  --holo-purple: 180, 92, 255;
+}
+
+/* Settings keeps the holographic projection. Pause uses a size-safe pulse, and
+   System Monitor has its own top-down drawer animation in debug.css. */
+.settings-dialog[open] .settings-window {
+  transform-origin: 50% 50%;
+  animation: holo-window-materialize 360ms cubic-bezier(.14,.82,.18,1) both;
+}
+
+.settings-dialog[open] .settings-window::before {
+  animation: holo-surface-wake 520ms ease both;
+}
+
+.pause-overlay:not(.hidden) .pause-card {
+  transform-origin: 50% 50%;
+  animation: pause-projection-safe 260ms cubic-bezier(.14,.82,.18,1) both;
+}
+
+.pause-card,
+.settings-window,
+.debug-content {
+  isolation: isolate;
+}
+
+/* Prevent the projection transform from causing native white scrollbars during
+   Settings materialization. If the panel ever needs scrolling, it should happen
+   inside themed content areas, not on the dialog/window chrome. */
+.settings-dialog,
+.settings-window {
+  overflow: hidden !important;
+  scrollbar-width: none;
+}
+.settings-dialog::-webkit-scrollbar,
+.settings-window::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.settings-window .holo-projector-line,
+.debug-content .holo-projector-line {
+  pointer-events: none;
+}
+
+/* Settings uses the existing ::before/::after for labels/grid, so projection is added as an inset glow. */
+.settings-dialog[open] .settings-window {
+  box-shadow:
+    0 0 0 1px rgba(255,255,255,.05) inset,
+    0 0 34px rgba(65, 195, 255, .22),
+    0 28px 70px rgba(0,0,0,.68),
+    0 0 0 9999px rgba(0,0,0,.10);
+}
+
+@keyframes holo-window-materialize {
+  0% {
+    opacity: 0;
+    transform: scaleX(.08) scaleY(.012);
+    filter: brightness(2.0) blur(2px);
+  }
+  28% {
+    opacity: 1;
+    transform: scaleX(1) scaleY(.018);
+    filter: brightness(1.9) blur(1px);
+  }
+  58% {
+    transform: scaleX(1) scaleY(1.025);
+    filter: brightness(1.25) blur(.3px);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1) scaleY(1);
+    filter: brightness(1) blur(0);
+  }
+}
+
+@keyframes pause-projection-safe {
+  0% {
+    opacity: 0;
+    transform: scale(.985);
+    filter: brightness(1.35) blur(1px);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1.15) blur(.2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1) blur(0);
+  }
+}
+
+@keyframes holo-surface-wake {
+  0% {
+    opacity: 0;
+    width: 0;
+  }
+  18% {
+    opacity: .95;
+    width: 22%;
+  }
+  48% {
+    opacity: .8;
+    width: 112%;
+  }
+  100% {
+    opacity: 0;
+    width: 120%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-dialog[open] .settings-window,
+  .pause-overlay:not(.hidden) .pause-card,
+  .settings-dialog[open] .settings-window::before {
+    animation: none !important;
+  }
+}
