@@ -6,9 +6,13 @@ const MAX_LOCK_RESETS = 15;
 const SPAWN_AUTO_DROP_MS = 100;
 
 export class Game {
-  constructor(name) {
+  constructor(name, { bagGenerator = null } = {}) {
     this.name = name;
+    this.bagGenerator = bagGenerator;
     this.reset();
+  }
+  setBagGenerator(bagGenerator = null) {
+    this.bagGenerator = bagGenerator;
   }
   debugBoardText() {
     const rows = [];
@@ -57,7 +61,7 @@ export class Game {
   }
 
   refillQueue() {
-    while (this.queue.length < 14) this.queue.push(...makeBag());
+    while (this.queue.length < 14) this.queue.push(...(this.bagGenerator ? this.bagGenerator() : makeBag()));
   }
 
   spawn() {

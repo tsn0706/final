@@ -23,10 +23,13 @@ import { PerformanceMonitor } from './performanceMonitor.js';
 import { effectsCanvas } from './effectsCanvas.js';
 import { ReplayRecorder } from './replayRecorder.js';
 import { SelfPlayRunner } from './selfPlayRunner.js';
+import { createMatchSeed, createSeededBagGenerator } from './random.js';
 
 const settings = new Settings();
-const player = new Game('YOU');
-const ai = new Game('BOT');
+const requestedSeed = getRequestedSeed();
+const initialSeed = selectMatchSeed();
+const player = new Game('YOU', { bagGenerator: createSeededBagGenerator(initialSeed) });
+const ai = new Game('BOT', { bagGenerator: createSeededBagGenerator(initialSeed) });
 const bot = new BotController();
 const background = new BackgroundSystem();
 const allClearEffect = new AllClearEffect();
@@ -69,6 +72,7 @@ const match = new MatchController({
   attackEnergyEffect,
   roundStartEffect,
   performanceMonitor,
+  prepareRound: () => prepareSeededGames([player, ai], selectMatchSeed()),
 });
 const matchScoreHud = new MatchScoreHud({ match });
 
@@ -303,10 +307,13 @@ function createSelfPlayControls() {
     { id: 1, name: 'Cold Clear B', type: 'cold-clear' },
   ];
 
-  const makeRecorder = () => new ReplayRecorder({
+  const makeRecorder = (matchMeta = null) => new ReplayRecorder({
     gameVersion: 'v56_7',
     mode: 'coldclear-selfplay',
     players,
+    seed: matchMeta?.seed ?? null,
+    bagSeed: matchMeta?.bagSeed ?? null,
+    randomMode: matchMeta?.randomMode ?? null,
   });
 
   return {
@@ -435,6 +442,7 @@ function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
     initialDelayMs: options.initialDelayMs ?? 0,
     stepDelayMs: options.stepDelayMs ?? 0,
     playerStepDelayMs,
+    prepareMatch: () => prepareSeededGames(games, selectMatchSeed({ seed: options.seed })),
     onMatchEnd: options.onMatchEnd ?? null,
     log: (message, data) => {
       console.debug(`[SelfPlay] ${message}`, data || '');
@@ -453,6 +461,7 @@ function getAutoSelfPlayOptions() {
   const p1DelayMs = Number(params.get('p1DelayMs'));
   const p0Pps = Number(params.get('p0Pps'));
   const p1Pps = Number(params.get('p1Pps'));
+  const seed = params.get('seed');
   const playerStepDelayMs = [
     Number.isFinite(p0DelayMs) && p0DelayMs >= 0 ? p0DelayMs : null,
     Number.isFinite(p1DelayMs) && p1DelayMs >= 0 ? p1DelayMs : null,
@@ -469,6 +478,7 @@ function getAutoSelfPlayOptions() {
     playerStepDelayMs: playerStepDelayMs.some(value => value !== null) ? playerStepDelayMs : null,
     playerPps: playerPps.some(value => value !== null) ? playerPps : null,
     autoRestart: params.get('autoRestart') !== '0',
+    seed: seed && seed.trim() ? seed.trim() : null,
   };
 }
 
@@ -483,5 +493,27 @@ function startAutoSelfPlay(options) {
     playerStepDelayMs: options.playerStepDelayMs,
     playerPps: options.playerPps,
     autoRestart: options.autoRestart,
+    seed: options.seed,
   });
+}
+
+function getRequestedSeed() {
+  const seed = new URLSearchParams(window.location.search).get('seed');
+  return seed && seed.trim() ? seed.trim() : null;
+}
+
+function selectMatchSeed({ seed = null } = {}) {
+  return seed || requestedSeed || createMatchSeed();
+}
+
+function prepareSeededGames(games, seed) {
+  const bagSeed = String(seed);
+  for (const game of games) {
+    game.setBagGenerator(createSeededBagGenerator(bagSeed));
+  }
+  return {
+    seed: bagSeed,
+    bagSeed,
+    randomMode: 'shared-seeded-7bag',
+  };
 }

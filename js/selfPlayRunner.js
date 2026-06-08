@@ -39,6 +39,7 @@ export class SelfPlayRunner {
     initialDelayMs = 0,
     stepDelayMs = 0,
     playerStepDelayMs = null,
+    prepareMatch = null,
     onMatchEnd = null,
     log = defaultLog,
   } = {}) {
@@ -51,6 +52,7 @@ export class SelfPlayRunner {
     this.initialDelayMs = initialDelayMs;
     this.stepDelayMs = stepDelayMs;
     this.playerStepDelayMs = Array.isArray(playerStepDelayMs) ? playerStepDelayMs : null;
+    this.prepareMatch = prepareMatch;
     this.onMatchEnd = onMatchEnd;
     this.log = log;
     this.running = false;
@@ -79,6 +81,7 @@ export class SelfPlayRunner {
   }
 
   startMatch() {
+    const matchMeta = this.prepareMatch?.({ games: this.games }) || null;
     for (const game of this.games) game.reset();
     for (const bot of this.bots) {
       bot.enabled = true;
@@ -90,7 +93,7 @@ export class SelfPlayRunner {
       bot.lastDecisionError = null;
       bot.lastUnmappedDebug = null;
     }
-    this.recorder = this.recorderFactory ? this.recorderFactory() : this.recorder;
+    this.recorder = this.recorderFactory ? this.recorderFactory(matchMeta) : this.recorder;
     if (!this.recorder) throw new Error('SelfPlayRunner requires a recorder or recorderFactory.');
     this.stepIndex = 0;
     this.frame = 0;

@@ -3,7 +3,7 @@ import { playBoardFx } from './fx.js';
 import { configureBotForProfile } from './botFactory.js';
 
 export class MatchController {
-  constructor({ player, ai, bot, settings, garbageMeters, background, allClearEffect, matchEndEffect = null, attackEnergyEffect = null, roundStartEffect = null, performanceMonitor = null, log = () => {} }) {
+  constructor({ player, ai, bot, settings, garbageMeters, background, allClearEffect, matchEndEffect = null, attackEnergyEffect = null, roundStartEffect = null, performanceMonitor = null, prepareRound = null, log = () => {} }) {
     this.player = player;
     this.ai = ai;
     this.bot = bot;
@@ -15,6 +15,7 @@ export class MatchController {
     this.attackEnergyEffect = attackEnergyEffect;
     this.roundStartEffect = roundStartEffect;
     this.performanceMonitor = performanceMonitor;
+    this.prepareRound = prepareRound;
     this.log = log;
     this.input = null;
 
@@ -39,6 +40,7 @@ export class MatchController {
       lastRoundResult: null,
       pendingScoreWinner: null,
       scoreAwarded: false,
+      seedMeta: null,
       roundStarting: false,
       roundStartScanComplete: false,
       roundGo: false,
@@ -111,6 +113,7 @@ export class MatchController {
 
     this.player.name = 'YOU';
     this.ai.name = selectedProfile?.name || 'BOT';
+    this.state.seedMeta = this.prepareRound?.({ player: this.player, ai: this.ai, selectedProfile, resetSeries, nextRound }) || null;
     this.player.reset();
     this.ai.reset();
     this.matchEndEffect?.clear();

@@ -22,6 +22,9 @@ def dataset_step(replay: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]
     return {
         "match_id": meta.get("id"),
         "created_at": meta.get("created_at"),
+        "seed": meta.get("seed"),
+        "bag_seed": meta.get("bag_seed"),
+        "random_mode": meta.get("random_mode"),
         "step": step.get("step"),
         "frame": step.get("frame"),
         "time_ms": step.get("time_ms"),

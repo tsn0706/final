@@ -86,7 +86,7 @@ function buildTraining(result = {}, action = {}) {
 }
 
 export class ReplayRecorder {
-  constructor({ gameVersion = 'v56_7', ruleset = 'headtris-tetrio-like', mode = 'coldclear-selfplay', players = [] } = {}) {
+  constructor({ gameVersion = 'v56_7', ruleset = 'headtris-tetrio-like', mode = 'coldclear-selfplay', players = [], seed = null, bagSeed = null, randomMode = null } = {}) {
     this.id = createId();
     this.startedAt = performance.now();
     this.createdAt = localIsoString();
@@ -94,6 +94,9 @@ export class ReplayRecorder {
     this.ruleset = ruleset;
     this.mode = mode;
     this.players = players;
+    this.seed = seed;
+    this.bagSeed = bagSeed ?? seed;
+    this.randomMode = randomMode;
     this.steps = [];
     this.winner = null;
     this.saved = false;
@@ -142,6 +145,9 @@ export class ReplayRecorder {
         game_version: this.gameVersion,
         ruleset: this.ruleset,
         mode: this.mode,
+        seed: this.seed,
+        bag_seed: this.bagSeed,
+        random_mode: this.randomMode,
         winner: this.winner,
         steps: this.steps.length,
       },
@@ -154,6 +160,9 @@ export class ReplayRecorder {
     return this.steps.map(step => ({
       match_id: this.id,
       created_at: this.createdAt,
+      seed: this.seed,
+      bag_seed: this.bagSeed,
+      random_mode: this.randomMode,
       step: step.step,
       frame: step.frame,
       time_ms: step.time_ms,
