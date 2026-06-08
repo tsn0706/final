@@ -18,6 +18,7 @@ export class MatchController {
     this.prepareRound = prepareRound;
     this.log = log;
     this.input = null;
+    this.autoNextTimer = null;
 
     this.state = {
       paused: true,
@@ -73,7 +74,7 @@ export class MatchController {
     return Math.max(1, (end - this.state.startTime) / 1000);
   }
 
-  beginRoundStart() {
+  beginRoundStart({ onDone = null } = {}) {
     this.state.roundStarting = true;
     this.state.roundStartScanComplete = false;
     this.state.roundGo = false;
@@ -93,11 +94,13 @@ export class MatchController {
         this.state.roundGo = false;
         this.state.roundStartProgress = 1;
         this.state.startTime = performance.now();
+        onDone?.();
       },
     });
   }
 
   start(profile, options = {}) {
+    this.clearAutoNextTimer();
     const selectedProfile = profile || this.state.selectedProfile;
     const resetSeries = options.resetSeries !== false;
     const nextRound = options.nextRound === true;
@@ -156,6 +159,7 @@ export class MatchController {
 
   continueToNextRound() {
     if (!this.state.roundLocked || this.state.inLobby || this.state.loadingActive) return false;
+    this.clearAutoNextTimer();
     this.awardPendingScore({ flash: true });
     this.matchEndEffect?.clear();
     this.start(this.state.selectedProfile, { resetSeries: false, nextRound: true });
@@ -196,7 +200,23 @@ export class MatchController {
         onScoreImpact: () => this.awardPendingScore({ flash: false }),
       });
     }
+    this.scheduleAutoNextRound();
     this.log(`Round ${String(this.state.roundNumber).padStart(2, '0')} COMPLETE: ${loserName}`);
+  }
+
+  clearAutoNextTimer() {
+    if (!this.autoNextTimer) return;
+    clearTimeout(this.autoNextTimer);
+    this.autoNextTimer = null;
+  }
+
+  scheduleAutoNextRound() {
+    this.clearAutoNextTimer();
+    if (!this.settings.autoStart) return;
+    this.autoNextTimer = setTimeout(() => {
+      this.autoNextTimer = null;
+      this.continueToNextRound();
+    }, 1650);
   }
 
 

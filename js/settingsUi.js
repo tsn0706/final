@@ -46,6 +46,7 @@ export class SettingsPanel {
       input.addEventListener('change', () => this.syncDraftFromInputs());
     });
     $('shadow-enabled').addEventListener('change', () => this.syncDraftFromInputs());
+    $('auto-start-enabled').addEventListener('change', () => this.syncDraftFromInputs());
     this.bindGraphicsInputs();
 
     $('btn-save-settings').addEventListener('click', async () => {
@@ -111,6 +112,7 @@ export class SettingsPanel {
       lockDelayMs: this.settings.lockDelayMs,
       aiPps: this.settings.aiPps,
       shadowEnabled: this.settings.shadowEnabled,
+      autoStart: this.settings.autoStart,
     };
   }
 
@@ -132,6 +134,7 @@ export class SettingsPanel {
       lockDelayMs: DEFAULT_HANDLING.lockDelayMs,
       aiPps: DEFAULT_HANDLING.aiPps,
       shadowEnabled: DEFAULT_HANDLING.shadowEnabled,
+      autoStart: DEFAULT_HANDLING.autoStart,
     };
     this.graphicsDraft = normalizeGraphics({ ...DEFAULT_GRAPHICS });
     this.refreshKeybindDraft();
@@ -144,6 +147,7 @@ export class SettingsPanel {
     $('ai-pps-input').value = this.handlingDraft.aiPps;
     $('ai-pps-value').textContent = Number(this.handlingDraft.aiPps).toFixed(1);
     $('shadow-enabled').checked = !!this.handlingDraft.shadowEnabled;
+    $('auto-start-enabled').checked = !!this.handlingDraft.autoStart;
     const sdfRadio = document.querySelector(`input[name="sdf-mode"][value="${this.handlingDraft.sdfMode}"]`)
       || document.querySelector('input[name="sdf-mode"][value="instant"]');
     if (sdfRadio) sdfRadio.checked = true;
@@ -188,6 +192,7 @@ export class SettingsPanel {
       lockDelayMs: DEFAULT_HANDLING.lockDelayMs,
       aiPps: clampNumber($('ai-pps-input').value, 0.8, 8, DEFAULT_HANDLING.aiPps),
       shadowEnabled: $('shadow-enabled').checked,
+      autoStart: $('auto-start-enabled').checked,
     };
   }
 
@@ -292,6 +297,7 @@ export class SettingsPanel {
     this.settings.lockDelayMs = DEFAULT_HANDLING.lockDelayMs;
     this.settings.aiPps = this.handlingDraft.aiPps;
     this.settings.shadowEnabled = this.handlingDraft.shadowEnabled;
+    this.settings.autoStart = this.handlingDraft.autoStart;
     this.settings.graphics = normalizeGraphics({ ...this.graphicsDraft });
   }
 
@@ -314,7 +320,8 @@ export class SettingsPanel {
       || h.sdfMode !== this.settings.sdfMode
       || h.gravityMs !== this.settings.gravityMs
       || Number(h.aiPps) !== Number(this.settings.aiPps)
-      || Boolean(h.shadowEnabled) !== Boolean(this.settings.shadowEnabled);
+      || Boolean(h.shadowEnabled) !== Boolean(this.settings.shadowEnabled)
+      || Boolean(h.autoStart) !== Boolean(this.settings.autoStart);
     const graphicsChanged = JSON.stringify(normalizeGraphics(this.graphicsDraft)) !== JSON.stringify(normalizeGraphics(this.settings.graphics));
     return keyChanged || handlingChanged || graphicsChanged;
   }

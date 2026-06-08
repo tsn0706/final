@@ -29,6 +29,7 @@ export const DEFAULT_HANDLING = {
   lockDelayMs: 500,
   aiPps: 1.5,
   shadowEnabled: true,
+  autoStart: false,
 };
 
 export const DEFAULT_GRAPHICS = {
@@ -76,6 +77,7 @@ export class Settings {
     this.lockDelayMs = DEFAULT_HANDLING.lockDelayMs;
     this.gravityMs = Number(h.gravityMs ?? localStorage.getItem('gravity_ms') ?? DEFAULT_HANDLING.gravityMs);
     this.shadowEnabled = Boolean(h.shadowEnabled ?? DEFAULT_HANDLING.shadowEnabled);
+    this.autoStart = Boolean(h.autoStart ?? DEFAULT_HANDLING.autoStart);
     this.graphics = this.loadGraphics();
     this.migrateLegacyStorage();
   }
@@ -109,6 +111,7 @@ export class Settings {
       lockDelayMs: this.lockDelayMs,
       aiPps: this.aiPps,
       shadowEnabled: this.shadowEnabled,
+      autoStart: this.autoStart,
     }));
     this.saveGraphics();
   }
@@ -211,10 +214,10 @@ function clampPps(value) {
 export function prettyKey(code) {
   const map = {
     Space: 'space',
-    ArrowLeft: '←',
-    ArrowRight: '→',
-    ArrowUp: '↑',
-    ArrowDown: '↓',
+    ArrowLeft: 'Left',
+    ArrowRight: 'Right',
+    ArrowUp: 'Up',
+    ArrowDown: 'Down',
     ShiftLeft: 'Left Shift',
     ShiftRight: 'Right Shift',
     ControlLeft: 'Left Ctrl',
@@ -253,4 +256,3 @@ export function normalizeGraphics(input = {}) {
   }
   return g;
 }
-

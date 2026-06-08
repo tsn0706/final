@@ -302,6 +302,12 @@ function createSelfPlayControls() {
   let runner = null;
   let lastOptions = null;
   let lastVisible = false;
+  let autoNextTimer = null;
+  const clearAutoNextTimer = () => {
+    if (!autoNextTimer) return;
+    clearTimeout(autoNextTimer);
+    autoNextTimer = null;
+  };
   const players = [
     { id: 0, name: 'Cold Clear A', type: 'cold-clear' },
     { id: 1, name: 'Cold Clear B', type: 'cold-clear' },
@@ -318,7 +324,8 @@ function createSelfPlayControls() {
 
   return {
     start(options = {}) {
-      if (runner?.running) return runner;
+      if (runner?.running || runner?.pendingStart) return runner;
+      clearAutoNextTimer();
       lastOptions = { ...options };
       lastVisible = false;
       runner = buildSelfPlayRunner({
@@ -330,7 +337,8 @@ function createSelfPlayControls() {
       return runner;
     },
     startVisible(options = {}) {
-      if (runner?.running) return runner;
+      if (runner?.running || runner?.pendingStart) return runner;
+      clearAutoNextTimer();
       lastOptions = { ...options };
       lastVisible = true;
       const resetSeries = options.resetSeries !== false;
@@ -347,11 +355,14 @@ function createSelfPlayControls() {
         inLobby: false,
         loadingActive: false,
         roundLocked: false,
-        roundStarting: false,
+        roundStarting: true,
         roundEndTime: null,
         lastRoundResult: null,
         pendingScoreWinner: null,
         scoreAwarded: false,
+        roundStartScanComplete: false,
+        roundGo: false,
+        roundStartProgress: 0,
         startTime: performance.now(),
       });
       player.name = 'Cold Clear A';
@@ -369,21 +380,32 @@ function createSelfPlayControls() {
         recorderFactory: makeRecorder,
         options: {
           ...options,
+          autoRestart: false,
           onMatchEnd: (event) => handleVisibleSelfPlayEnd(event),
         },
       });
-      runner.start();
+      runner.pendingStart = true;
+      match.beginRoundStart({
+        onDone: () => {
+          if (!runner?.pendingStart) return;
+          runner.pendingStart = false;
+          runner.start();
+        },
+      });
       log('Visible selfplay started: Cold Clear A vs Cold Clear B');
       return runner;
     },
     continueNext() {
       if (runner?.running || !lastOptions) return false;
+      clearAutoNextTimer();
       const nextOptions = { ...lastOptions, resetSeries: false, nextRound: true };
       if (lastVisible) this.startVisible(nextOptions);
       else this.start(nextOptions);
       return true;
     },
     stop() {
+      clearAutoNextTimer();
+      if (runner) runner.pendingStart = false;
       runner?.stop();
       return runner;
     },
@@ -391,7 +413,16 @@ function createSelfPlayControls() {
       return runner;
     },
     canContinue() {
-      return !!lastOptions && !runner?.running;
+      return !!lastOptions && !runner?.running && !runner?.pendingStart;
+    },
+    scheduleAutoNext() {
+      clearAutoNextTimer();
+      if (!settings.autoStart) return false;
+      autoNextTimer = setTimeout(() => {
+        autoNextTimer = null;
+        this.continueNext();
+      }, 1650);
+      return true;
     },
   };
 }
@@ -421,6 +452,7 @@ function handleVisibleSelfPlayEnd({ winner, recorder }) {
       loser: roundWinner === 'player' ? 'ai' : 'player',
       onScoreImpact: () => match.awardPendingScore({ flash: false }),
     });
+    window.headtrisSelfPlay?.scheduleAutoNext?.();
   } else {
     log(`Visible selfplay stopped without death: ${String(winner)} / ${recorder?.id || 'no-replay'}`);
   }
