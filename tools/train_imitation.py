@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -393,6 +394,49 @@ def train_once(
     return start_epoch + args.epochs, final_metrics, best_val_loss
 
 
+def run_report_step(label: str, command: list[str]) -> None:
+    print(label, flush=True)
+    try:
+        result = subprocess.run(command, cwd=ROOT, check=False)
+    except Exception as exc:
+        print(f"[AutoReport] failed: {exc}", file=sys.stderr)
+        return
+    if result.returncode != 0:
+        print(f"[AutoReport] command exited with code {result.returncode}: {' '.join(command)}", file=sys.stderr)
+
+
+def run_auto_report(args) -> None:
+    run_report_step("[AutoReport] generating figures...", [
+        sys.executable,
+        str(ROOT / "tools" / "plot_experiments.py"),
+        "--runs-dir",
+        args.runs_dir,
+        "--out",
+        str(ROOT / "reports" / "figures"),
+    ])
+    run_report_step("[AutoReport] comparing models...", [
+        sys.executable,
+        str(ROOT / "tools" / "compare_models.py"),
+        "--model",
+        args.save,
+        "--data",
+        args.data,
+        "--out",
+        str(ROOT / "reports" / "model_comparison.csv"),
+    ])
+    run_report_step("[AutoReport] generating report...", [
+        sys.executable,
+        str(ROOT / "tools" / "generate_ai_report.py"),
+        "--runs-dir",
+        args.runs_dir,
+        "--comparison",
+        str(ROOT / "reports" / "model_comparison.csv"),
+        "--out",
+        str(ROOT / "reports" / "ai_training_report.md"),
+    ])
+    print("[AutoReport] done", flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Train a Headtris imitation model from dataset JSONL files.")
     parser.add_argument("--data", default=str(DEFAULT_DATASET_DIR), help="Dataset directory or one .jsonl file.")
@@ -404,6 +448,7 @@ def main() -> int:
     parser.add_argument("--run-name", default="imitation_v1")
     parser.add_argument("--runs-dir", default="runs")
     parser.add_argument("--log-every", type=int, default=1)
+    parser.add_argument("--auto-report", action="store_true", help="Generate figures, model comparison, and report after training.")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
 
@@ -457,6 +502,8 @@ def main() -> int:
         time.sleep(30)
 
     print(f"saved checkpoint: {args.save}")
+    if args.auto_report:
+        run_auto_report(args)
     return 0
 
 
