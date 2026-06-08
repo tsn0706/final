@@ -21,6 +21,8 @@ import { AttackEnergyEffect } from './attackEnergyEffect.js';
 import { RoundStartEffect } from './roundStartEffect.js';
 import { PerformanceMonitor } from './performanceMonitor.js';
 import { effectsCanvas } from './effectsCanvas.js';
+import { ReplayRecorder } from './replayRecorder.js';
+import { SelfPlayRunner } from './selfPlayRunner.js';
 
 const settings = new Settings();
 const player = new Game('YOU');
@@ -36,6 +38,7 @@ const roundStartEffect = new RoundStartEffect();
 const performanceMonitor = new PerformanceMonitor({ settings });
 window.headtrisSettings = settings;
 window.headtrisPerformance = performanceMonitor;
+window.headtrisSelfPlay = createSelfPlayControls();
 applyGraphicsSettings();
 
 const renderer = new Renderer({
@@ -114,7 +117,11 @@ lobbyArena.init();
 match.setSelectedProfile(lobbyArena.getSelectedProfile());
 
 bindButtons();
-screens.runBootSequence(() => screens.showLobby());
+const autoSelfPlayOptions = getAutoSelfPlayOptions();
+screens.runBootSequence(() => {
+  screens.showLobby();
+  if (autoSelfPlayOptions) startAutoSelfPlay(autoSelfPlayOptions);
+});
 window.addEventListener('headtris:graphicsChanged', applyGraphicsSettings);
 requestAnimationFrame(loop);
 checkBackend();
@@ -282,4 +289,113 @@ function applyGraphicsSettings() {
   allClearEffect.applyGraphics?.(g);
   effectsCanvas.applyGraphics?.(g);
   performanceMonitor.paint?.(true);
+}
+
+function createSelfPlayControls() {
+  let runner = null;
+  const players = [
+    { id: 0, name: 'Cold Clear A', type: 'cold-clear' },
+    { id: 1, name: 'Cold Clear B', type: 'cold-clear' },
+  ];
+
+  const makeRecorder = () => new ReplayRecorder({
+    gameVersion: 'v56_7',
+    mode: 'coldclear-selfplay',
+    players,
+  });
+
+  return {
+    start(options = {}) {
+      if (runner?.running) return runner;
+      runner = buildSelfPlayRunner({
+        games: [new Game('Cold Clear A'), new Game('Cold Clear B')],
+        recorderFactory: makeRecorder,
+        options,
+      });
+      runner.start();
+      return runner;
+    },
+    startVisible(options = {}) {
+      if (runner?.running) return runner;
+      match.setFlags({
+        paused: true,
+        inLobby: false,
+        loadingActive: false,
+        roundLocked: false,
+        roundStarting: false,
+        roundEndTime: null,
+        lastRoundResult: null,
+        startTime: performance.now(),
+      });
+      player.name = 'Cold Clear A';
+      ai.name = 'Cold Clear B';
+      $('loading-screen').classList.add('hidden');
+      $('lobby-screen').classList.add('hidden');
+      $('pause-overlay').classList.add('hidden');
+      garbageMeters.reset();
+      matchEndEffect?.clear();
+      attackEnergyEffect?.clear();
+
+      runner = buildSelfPlayRunner({
+        games: [player, ai],
+        recorderFactory: makeRecorder,
+        options,
+      });
+      runner.start();
+      log('Visible selfplay started: Cold Clear A vs Cold Clear B');
+      return runner;
+    },
+    stop() {
+      runner?.stop();
+      return runner;
+    },
+    getRunner() {
+      return runner;
+    },
+  };
+}
+
+function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
+  const botA = new BotController();
+  const botB = new BotController();
+  return new SelfPlayRunner({
+    games,
+    bots: [botA, botB],
+    recorderFactory,
+    maxSteps: options.maxSteps ?? 1000,
+    autoRestart: options.autoRestart ?? true,
+    initialDelayMs: options.initialDelayMs ?? 0,
+    stepDelayMs: options.stepDelayMs ?? 0,
+    log: (message, data) => {
+      console.debug(`[SelfPlay] ${message}`, data || '');
+      log(`SelfPlay ${message}`);
+    },
+  });
+}
+
+function getAutoSelfPlayOptions() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('selfplay') !== '1') return null;
+  const maxSteps = Number(params.get('maxSteps'));
+  const stepDelayMs = Number(params.get('stepDelayMs'));
+  const initialDelayMs = Number(params.get('initialDelayMs'));
+  return {
+    visible: params.get('visible') === '1',
+    maxSteps: Number.isFinite(maxSteps) && maxSteps > 0 ? maxSteps : 1000,
+    stepDelayMs: Number.isFinite(stepDelayMs) && stepDelayMs >= 0 ? stepDelayMs : 0,
+    initialDelayMs: Number.isFinite(initialDelayMs) && initialDelayMs >= 0 ? initialDelayMs : 0,
+    autoRestart: params.get('autoRestart') !== '0',
+  };
+}
+
+function startAutoSelfPlay(options) {
+  const start = options.visible
+    ? window.headtrisSelfPlay.startVisible
+    : window.headtrisSelfPlay.start;
+  start({
+    maxSteps: options.maxSteps,
+    stepDelayMs: options.stepDelayMs,
+    initialDelayMs: options.initialDelayMs,
+    autoRestart: options.autoRestart,
+  });
 }

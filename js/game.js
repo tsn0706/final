@@ -493,6 +493,9 @@ export class Game {
     this.current.y = Number.isFinite(y) ? y : SPAWN.y;
 
     if (!this.valid(this.current)) return null;
+    if (source === 'cold-clear' && Number.isFinite(y) && this.valid({ ...this.current, y: this.current.y - 1 })) {
+      return null;
+    }
 
     if (source === 'cold-clear' && this.current.piece === 'T') {
       this.current.lastMoveWasRotate = true;

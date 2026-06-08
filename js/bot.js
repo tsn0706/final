@@ -9,6 +9,8 @@ export class BotController {
     this.pendingRemote = false;
     this.remoteErrorShown = false;
     this.failed = false;
+    this.lastDecisionError = null;
+    this.lastUnmappedDebug = null;
   }
 
   update(dt, game, opponent, onResult) {
@@ -47,6 +49,8 @@ export class BotController {
     if (this.pendingRemote) return null;
     this.pendingRemote = true;
     try {
+      this.lastDecisionError = null;
+      this.lastUnmappedDebug = null;
       const response = await fetch('/api/ai/decide', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -57,17 +61,16 @@ export class BotController {
       const mapped = actionFromExpectedCells(snapshot, data);
 
       if (!mapped) {
+        const unmappedDebug = buildUnmappedDebug(snapshot, data);
         console.error(
           '[Cold Clear] unmapped placement FULL',
-          JSON.stringify(buildUnmappedDebug(snapshot, data), null, 2)
+          JSON.stringify(unmappedDebug, null, 2)
         );
 
         this.failed = true;
+        this.lastDecisionError = 'cold_clear_unmapped_placement';
+        this.lastUnmappedDebug = unmappedDebug;
         return null;
-      }
-      if (!mapped) {
-        console.error('[Cold Clear] unmapped placement', { snapshot, data });
-        throw new Error('Cold Clear returned a placement that Headtris could not map to a legal move.');
       }
       console.debug('[Cold Clear] mapped move', {
         hold: mapped.hold,
@@ -140,7 +143,7 @@ function actionFromExpectedCells(snapshot, data) {
   const hold = !!data.hold;
   let piece = snapshot.current?.piece;
   if (hold) piece = snapshot.hold || snapshot.queue?.[0];
-  const candidates = enumerateAllPlacements(snapshot, piece, hold);
+  const candidates = enumeratePlacements(snapshot, piece, hold);
   const found = candidates.find(c =>
     normalizeCells(blocks(piece, c.x, c.y, c.rotation)) === expected
   ) || null;

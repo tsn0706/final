@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import json
 import os
+import re
+import uuid
 from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory
 
 BASE_DIR = Path(__file__).resolve().parent
+REPLAYS_DIR = BASE_DIR / "replays"
+DATASET_DIR = BASE_DIR / "dataset"
+SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 try:
     import cold_clear_adapter
@@ -57,6 +63,44 @@ def ai_decide():
         }), 503
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Cold Clear adapter error: {exc}"}), 500
+
+
+@app.post("/api/save_training_match")
+def save_training_match():
+    data = request.get_json(silent=True) or {}
+    replay = data.get("replay") or {}
+    dataset_steps = data.get("dataset_steps") or []
+    meta = replay.get("meta") or {}
+    match_id = str(meta.get("id") or uuid.uuid4())
+    if not SAFE_ID_RE.match(match_id):
+        return jsonify({"ok": False, "error": "Invalid replay id."}), 400
+    if replay.get("format") != "headtris-replay-dataset":
+        return jsonify({"ok": False, "error": "Unsupported replay format."}), 400
+    if not isinstance(dataset_steps, list):
+        return jsonify({"ok": False, "error": "dataset_steps must be a list."}), 400
+
+    REPLAYS_DIR.mkdir(exist_ok=True)
+    DATASET_DIR.mkdir(exist_ok=True)
+
+    replay_path = REPLAYS_DIR / f"{match_id}.htrm"
+    dataset_path = DATASET_DIR / f"{match_id}.jsonl"
+
+    replay_path.write_text(
+        json.dumps(replay, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8"
+    )
+    dataset_path.write_text(
+        "\n".join(json.dumps(step, ensure_ascii=False, separators=(",", ":")) for step in dataset_steps) + ("\n" if dataset_steps else ""),
+        encoding="utf-8"
+    )
+
+    return jsonify({
+        "ok": True,
+        "id": match_id,
+        "replay_path": str(replay_path.relative_to(BASE_DIR)),
+        "dataset_path": str(dataset_path.relative_to(BASE_DIR)),
+        "steps": len(dataset_steps),
+    })
 
 
 if socketio:
