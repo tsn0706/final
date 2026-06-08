@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.model_imitation import HeadtrisImitationNet
+from tools.experiment_logger import ExperimentLogger, count_parameters, model_size_mb
 
 
 PIECES = ["I", "O", "T", "S", "Z", "J", "L"]
@@ -47,6 +48,10 @@ def dataset_paths(dataset_input: Path) -> list[Path]:
     if dataset_input.is_file():
         return [dataset_input]
     return sorted(path for path in dataset_input.glob("*.jsonl") if path.name != "interesting.jsonl")
+
+
+def dataset_file_count(dataset_input: Path) -> int:
+    return len(dataset_paths(dataset_input))
 
 
 def iter_steps(paths: Iterable[Path]):
@@ -259,31 +264,63 @@ def checkpoint_config(args) -> dict[str, Any]:
     }
 
 
+def checkpoint_payload(model, optimizer, args, epoch: int, metrics: dict[str, float]) -> dict[str, Any]:
+    return {
+        "model_state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "config": checkpoint_config(args),
+        "piece_mapping": PIECE_TO_INDEX,
+        "x_min": X_MIN,
+        "x_max": X_MAX,
+        "input_feature_spec": {
+            "board": "1x40x10 occupied cells",
+            "current_piece": "one-hot 7",
+            "hold_piece": "one-hot 8 including null",
+            "queue": "first 5 pieces, each one-hot 7, zero padded",
+            "misc": "combo normalized, b2b, pending_garbage normalized",
+        },
+        "epoch": epoch,
+        "val_metrics": metrics,
+    }
+
+
 def save_checkpoint(path: Path, model, optimizer, args, epoch: int, metrics: dict[str, float]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(
-        {
-            "model_state_dict": model.state_dict(),
-            "optimizer_state_dict": optimizer.state_dict(),
-            "config": checkpoint_config(args),
-            "piece_mapping": PIECE_TO_INDEX,
-            "x_min": X_MIN,
-            "x_max": X_MAX,
-            "input_feature_spec": {
-                "board": "1x40x10 occupied cells",
-                "current_piece": "one-hot 7",
-                "hold_piece": "one-hot 8 including null",
-                "queue": "first 5 pieces, each one-hot 7, zero padded",
-                "misc": "combo normalized, b2b, pending_garbage normalized",
-            },
-            "epoch": epoch,
-            "val_metrics": metrics,
-        },
-        path,
-    )
+    torch.save(checkpoint_payload(model, optimizer, args, epoch, metrics), path)
 
 
-def train_once(model, optimizer, data: LoadedData, args, device, start_epoch: int = 0) -> tuple[int, dict[str, float]]:
+@torch.no_grad()
+def measure_inference_time_ms(model, data: LoadedData, device, samples: int = 256, repeats: int = 10) -> float:
+    model.eval()
+    count = min(samples, len(data.hold))
+    if count <= 0:
+        return 0.0
+    board = data.board[:count].to(device)
+    meta = data.meta[:count].to(device)
+    for _ in range(2):
+        model(board, meta)
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    started = time.perf_counter()
+    for _ in range(repeats):
+        model(board, meta)
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    elapsed = (time.perf_counter() - started) * 1000
+    return elapsed / repeats
+
+
+def train_once(
+    model,
+    optimizer,
+    data: LoadedData,
+    args,
+    device,
+    logger: ExperimentLogger | None = None,
+    dataset_files_count: int = 0,
+    start_epoch: int = 0,
+    best_val_loss: float = float("inf"),
+) -> tuple[int, dict[str, float], float]:
     train_set, val_set = split_dataset(data)
     train_loader = DataLoader(train_set, batch_size=args.batch_size, shuffle=True)
     val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False)
@@ -312,6 +349,7 @@ def train_once(model, optimizer, data: LoadedData, args, device, start_epoch: in
 
         train_loss = total_loss / max(1, total)
         final_metrics = evaluate(model, val_loader, device)
+        final_metrics["train_loss"] = train_loss
         print(
             f"epoch={epoch} "
             f"train_loss={train_loss:.4f} "
@@ -322,8 +360,37 @@ def train_once(model, optimizer, data: LoadedData, args, device, start_epoch: in
             f"joint_acc={final_metrics['joint_acc']:.4f}"
         )
         save_checkpoint(Path(args.save), model, optimizer, args, epoch, final_metrics)
+        if logger:
+            save_checkpoint(logger.checkpoints_dir / "last.pt", model, optimizer, args, epoch, final_metrics)
+            if final_metrics["loss"] < best_val_loss:
+                best_val_loss = final_metrics["loss"]
+                save_checkpoint(logger.checkpoints_dir / "best.pt", model, optimizer, args, epoch, final_metrics)
+            if epoch % max(1, args.log_every) == 0:
+                logger.log_epoch({
+                    "epoch": epoch,
+                    "steps": epoch * len(train_loader),
+                    "train_loss": train_loss,
+                    "val_loss": final_metrics["loss"],
+                    "hold_acc": final_metrics["hold_acc"],
+                    "rotation_acc": final_metrics["rotation_acc"],
+                    "x_acc": final_metrics["x_acc"],
+                    "joint_acc": final_metrics["joint_acc"],
+                    "learning_rate": optimizer.param_groups[0]["lr"],
+                    "dataset_files_count": dataset_files_count,
+                    "dataset_steps_count": data.total_rows,
+                    "inference_time_ms": round(measure_inference_time_ms(model, data, device), 4),
+                    "model_size_mb": model_size_mb(Path(args.save), model),
+                    "parameters_count": count_parameters(model),
+                    "estimated_flops": None,
+                    "flops_note": "not_estimated_v1_no_heavy_dependency",
+                })
+                logger.write_summary({
+                    "best_val_loss": best_val_loss,
+                    "final_metrics": final_metrics,
+                    "checkpoint": str(args.save),
+                })
 
-    return start_epoch + args.epochs, final_metrics
+    return start_epoch + args.epochs, final_metrics, best_val_loss
 
 
 def main() -> int:
@@ -334,6 +401,9 @@ def main() -> int:
     parser.add_argument("--lr", type=float, default=0.001)
     parser.add_argument("--save", default=str(DEFAULT_SAVE))
     parser.add_argument("--watch", action="store_true", help="Rescan data every 30 seconds and keep training.")
+    parser.add_argument("--run-name", default="imitation_v1")
+    parser.add_argument("--runs-dir", default="runs")
+    parser.add_argument("--log-every", type=int, default=1)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
 
@@ -345,11 +415,42 @@ def main() -> int:
     model = HeadtrisImitationNet(meta_dim=META_DIM, x_classes=X_MAX - X_MIN + 1).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
     epoch = 0
+    best_val_loss = float("inf")
+    logger = ExperimentLogger(args.runs_dir, args.run_name, config={
+        "task": "imitation_learning",
+        "data": args.data,
+        "epochs": args.epochs,
+        "batch_size": args.batch_size,
+        "lr": args.lr,
+        "save": args.save,
+        "watch": args.watch,
+        "device": str(device),
+        "model": "HeadtrisImitationNet",
+        "estimated_flops": None,
+        "flops_note": "FLOPs are not estimated in v1 to avoid adding heavyweight dependencies.",
+    })
+    print(f"run_id={logger.run_id}")
 
     while True:
-        data = load_dataset(Path(args.data))
+        data_path = Path(args.data)
+        data = load_dataset(data_path)
         print(f"loaded usable={len(data.hold)} total={data.total_rows} skipped={data.skipped_rows}")
-        epoch, _ = train_once(model, optimizer, data, args, device, start_epoch=epoch)
+        epoch, final_metrics, best_val_loss = train_once(
+            model,
+            optimizer,
+            data,
+            args,
+            device,
+            logger=logger,
+            dataset_files_count=dataset_file_count(data_path),
+            start_epoch=epoch,
+            best_val_loss=best_val_loss,
+        )
+        logger.write_summary({
+            "best_val_loss": best_val_loss,
+            "final_metrics": final_metrics,
+            "checkpoint": str(args.save),
+        })
         if not args.watch:
             break
         print("watch mode: sleeping 30 seconds before rescanning dataset...")
