@@ -9,17 +9,19 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory
 
 BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+FRONTEND_DIR = BASE_DIR / "frontend"
+GAME_PAGE_DIR = FRONTEND_DIR / "pages" / "game"
 OUTPUT_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else BASE_DIR
 REPLAYS_DIR = OUTPUT_DIR / "replays"
 DATASET_DIR = OUTPUT_DIR / "dataset"
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 try:
-    import cold_clear_adapter
+    from backend.cold_clear import cold_clear_adapter
 except Exception:
     cold_clear_adapter = None
 
-app = Flask(__name__, static_folder=str(BASE_DIR), static_url_path="")
+app = Flask(__name__, static_folder=str(FRONTEND_DIR), static_url_path="")
 
 try:
     from flask_socketio import SocketIO, emit
@@ -30,12 +32,12 @@ except Exception:
 
 @app.get("/")
 def index():
-    return send_from_directory(BASE_DIR, "index.html")
+    return send_from_directory(GAME_PAGE_DIR, "index.html")
 
 
 @app.get("/api/health")
 def health():
-    cold_clear = cold_clear_adapter.status() if cold_clear_adapter else {"available": False, "error": "cold_clear_adapter.py not found"}
+    cold_clear = cold_clear_adapter.status() if cold_clear_adapter else {"available": False, "error": "backend/cold_clear/cold_clear_adapter.py not found"}
     return jsonify({
         "ok": True,
         "backend": "flask",
@@ -54,7 +56,7 @@ def ai_decide():
     if kind != "cold-clear":
         return jsonify({"ok": False, "error": f"Unsupported backend AI kind: {kind}"}), 400
     if cold_clear_adapter is None:
-        return jsonify({"ok": False, "error": "cold_clear_adapter.py not found"}), 500
+        return jsonify({"ok": False, "error": "backend/cold_clear/cold_clear_adapter.py not found"}), 500
     try:
         return jsonify(cold_clear_adapter.decide(snapshot))
     except FileNotFoundError as exc:

@@ -1,9 +1,12 @@
 __pycache__/
+**/__pycache__/
 *.py[cod]
 
 .env
+.env.*
 .venv/
 venv/
+node_modules/
 
 desktop.ini
 .DS_Store
@@ -16,7 +19,18 @@ dataset/
 reports/
 models/
 runs/
-cold_clear_debug.log
-build/
+logs/
+*.log
+build/*
+!build/
+!build/build_exe.bat
+!build/Headtris.spec
+build/output/
 dist/
-*.spec
+experiments/runs/
+models/checkpoints/
+models/*.pt
+models/*.pth
+models/*.onnx
+models/*.h5
+reports/generated/

@@ -8,14 +8,36 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-OUTPUT_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else BASE_DIR
-CC_DEBUG_LOG = OUTPUT_DIR / "cold_clear_debug.log"
+FROZEN = getattr(sys, "frozen", False)
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+PROJECT_DIR = BUNDLE_DIR if FROZEN else Path(__file__).resolve().parents[2]
+ADAPTER_DIR = BUNDLE_DIR / "backend" / "cold_clear" if FROZEN else Path(__file__).resolve().parent
+OUTPUT_DIR = Path(sys.executable).resolve().parent if FROZEN else PROJECT_DIR
+LOGS_DIR = OUTPUT_DIR / "logs"
+CC_DEBUG_LOG = LOGS_DIR / "cold_clear_debug.log"
+LEGACY_CC_DEBUG_LOG = OUTPUT_DIR / "cold_clear_debug.log"
 PIECE_TO_CC = {"I": 0, "O": 1, "T": 2, "L": 3, "J": 4, "S": 5, "Z": 6}
 CC_TO_PIECE = {v: k for k, v in PIECE_TO_CC.items()}
 CC_MOVE_PROVIDED = 0
 CC_WAITING = 1
 CC_BOT_DEAD = 2
+
+
+def _migrate_legacy_debug_log() -> None:
+    if LEGACY_CC_DEBUG_LOG == CC_DEBUG_LOG or not LEGACY_CC_DEBUG_LOG.exists():
+        return
+    LOGS_DIR.mkdir(exist_ok=True)
+    if CC_DEBUG_LOG.exists():
+        with LEGACY_CC_DEBUG_LOG.open("r", encoding="utf-8", errors="replace") as src:
+            with CC_DEBUG_LOG.open("a", encoding="utf-8") as dst:
+                dst.write(src.read())
+                dst.write("\n")
+        LEGACY_CC_DEBUG_LOG.unlink()
+    else:
+        LEGACY_CC_DEBUG_LOG.replace(CC_DEBUG_LOG)
+
+
+_migrate_legacy_debug_log()
 
 
 def _board_cell_filled(cell: Any) -> bool:
@@ -95,6 +117,8 @@ def _print_bot_dead_debug(
     ]
     text = "\n".join(lines)
     print(text, flush=True)
+    _migrate_legacy_debug_log()
+    LOGS_DIR.mkdir(exist_ok=True)
     with CC_DEBUG_LOG.open("a", encoding="utf-8") as fh:
         fh.write(text)
         fh.write("\n\n")
@@ -114,9 +138,10 @@ def find_library() -> Optional[Path]:
     if env and Path(env).exists():
         return Path(env)
     search_dirs = [
-        BASE_DIR / "cold-clear-master" / "target" / "release",
-        BASE_DIR / "vendor" / "cold-clear" / "target" / "release",
-        BASE_DIR,
+        ADAPTER_DIR,
+        PROJECT_DIR / "cold-clear-master" / "target" / "release",
+        PROJECT_DIR / "vendor" / "cold-clear" / "target" / "release",
+        PROJECT_DIR,
     ]
     for directory in search_dirs:
         for name in _lib_names():

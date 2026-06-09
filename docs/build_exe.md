@@ -7,14 +7,14 @@ Headtris can be packaged as a Windows executable with PyInstaller. The EXE start
 Install runtime dependencies first:
 
 ```bat
-pip install -r requirements.txt
-pip install pyinstaller
+pip install -r requirements-headtris.txt
+pip install -r requirements-dev.txt
 ```
 
 Then build:
 
 ```bat
-build_exe.bat
+build\build_exe.bat
 ```
 
 The output is:
@@ -38,12 +38,12 @@ The launcher:
 
 The build includes:
 
-- `index.html`
-- `js/`
-- `css/`
-- `assets/` if present
+- `frontend/pages/game/index.html`
+- `frontend/js/`
+- `frontend/css/`
+- `frontend/assets/`
 - `templates/` if present
-- `cold_clear.dll`
+- `backend/cold_clear/cold_clear.dll`
 
 The build does not include training or generated data folders:
 
@@ -53,7 +53,7 @@ The build does not include training or generated data folders:
 - `models/`
 - `reports/`
 
-At runtime, new `replays/`, `dataset/`, and `cold_clear_debug.log` files are written next to `Headtris.exe`.
+At runtime, new `replays/`, `dataset/`, and `logs/cold_clear_debug.log` files are written next to `Headtris.exe`.
 
 ## Development Mode
 

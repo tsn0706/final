@@ -1,0 +1,16 @@
+Flask>=3.0.0
+Flask-SocketIO>=5.3.6
+python-socketio>=5.12.0
+python-engineio>=4.13.0
+
+# Optional production/local executable server.
+waitress>=3.0.0
+
+# Optional remote tunnel during demos. The game does not require this locally.
+pyngrok>=7.2.0
+
+# Optional .env support for local overrides.
+python-dotenv>=1.0.1
+
+# Optional Socket.IO async backend. The current app uses async_mode="threading".
+# eventlet>=0.36.1

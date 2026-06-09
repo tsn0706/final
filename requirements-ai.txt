@@ -1,4 +1,10 @@
 torch
 numpy
-matplotlib
 pandas
+matplotlib
+
+# Optional / future use for larger AI experiments:
+# scikit-learn
+# scipy
+# tqdm
+# optuna
