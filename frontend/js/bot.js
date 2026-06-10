@@ -1,5 +1,40 @@
 import { W, H, blocks } from './pieces.js';
 
+const AI_MOVES_DEBUG_KEY = 'headtris.debug.aiMoves';
+const DEBUG_AI_MOVES = (() => {
+  try {
+    return localStorage.getItem(AI_MOVES_DEBUG_KEY) === 'true';
+  } catch {
+    return false;
+  }
+})();
+
+// 這是永久 debug 系統，未來新增 AI profile 時也應該使用這套 log，不要直接刪除。
+// Keep AI decision and placement logging centralized instead of adding scattered console.debug calls.
+function logAiDecision({ ai, snapshot, action, source = 'builtin', value = null }) {
+  if (!DEBUG_AI_MOVES) return;
+  console.debug('[AI DECISION]', {
+    ai,
+    source: action?.source || source,
+    hold: !!action?.hold,
+    rotation: Number(action?.rotation ?? action?.rot ?? 0),
+    x: Number(action?.x ?? 0),
+    operations: action?.operations || [],
+    value: action?.value ?? value,
+    piece: action?.piece || snapshot?.current?.piece || null,
+  });
+}
+
+function logAiMoveResult({ ai, snapshot, action, result }) {
+  if (!DEBUG_AI_MOVES) return;
+  console.debug('[AI MOVE RESULT]', {
+    ai,
+    piece: action?.piece || snapshot?.current?.piece || null,
+    action,
+    result,
+  });
+}
+
 export class BotController {
   constructor() {
     this.enabled = true;
@@ -11,6 +46,7 @@ export class BotController {
     this.failed = false;
     this.lastDecisionError = null;
     this.lastUnmappedDebug = null;
+    this.lastBuiltinValue = null;
   }
 
   update(dt, game, opponent, onResult) {
@@ -20,15 +56,18 @@ export class BotController {
     if (this.acc < interval) return;
     this.acc = 0;
 
-    if (this.profileKind === 'cold-clear-api') {
-      this.decideRemote(game.snapshot(), game)
+    if (this.profileKind === 'cold-clear-api' || this.profileKind === 'policy-v2-api') {
+      const snapshot = game.snapshot();
+      this.decideRemote(snapshot, game)
         .then(action => {
           if (!action) {
             if (this.lastDecisionError === 'cold_clear_dead') game.dead = true;
             return;
           }
           if (game.dead) return;
+          logAiDecision({ ai: this.profileKind, snapshot, action, source: action.source });
           const result = game.forcePlacement(action);
+          logAiMoveResult({ ai: this.profileKind, snapshot, action, result });
           if (result) onResult(game, opponent, result);
         })
         .catch(err => {
@@ -43,9 +82,12 @@ export class BotController {
       return;
     }
 
-    const action = this.decide(game.snapshot());
+    const snapshot = game.snapshot();
+    const action = this.decide(snapshot);
     if (!action) return;
+    logAiDecision({ ai: this.profileKind, snapshot, action, source: 'builtin', value: this.lastBuiltinValue });
     const result = game.forcePlacement(action);
+    logAiMoveResult({ ai: this.profileKind, snapshot, action, result });
     if (result) onResult(game, opponent, result);
   }
 
@@ -55,10 +97,11 @@ export class BotController {
     try {
       this.lastDecisionError = null;
       this.lastUnmappedDebug = null;
+      const isPolicyV2 = this.profileKind === 'policy-v2-api';
       const response = await fetch('/api/ai/decide', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'cold-clear', snapshot }),
+        body: JSON.stringify({ kind: isPolicyV2 ? 'policy-v2' : 'cold-clear', snapshot }),
       });
       const data = await response.json().catch(() => ({}));
       if (data?.dead) {
@@ -66,6 +109,16 @@ export class BotController {
         return null;
       }
       if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      if (isPolicyV2) {
+        return {
+          hold: !!data.hold,
+          rotation: Number(data.rotation) || 0,
+          x: Number(data.x) || 3,
+          source: 'policy-v2',
+          operations: data.operations || [],
+          value: data.value,
+        };
+      }
       const mapped = actionFromExpectedCells(snapshot, data);
 
       if (!mapped) {
@@ -80,16 +133,6 @@ export class BotController {
         this.lastUnmappedDebug = unmappedDebug;
         return null;
       }
-      console.debug('[Cold Clear] mapped move', {
-        hold: mapped.hold,
-        piece: mapped.piece,
-        x: mapped.x,
-        y: mapped.y,
-        rotation: mapped.rotation,
-        expectedCells: data.expectedCells,
-        nodes: data.nodes,
-        depth: data.depth,
-      });
       return mapped;
     } finally {
       this.pendingRemote = false;
@@ -107,6 +150,7 @@ export class BotController {
         best = c;
       }
     }
+    this.lastBuiltinValue = Number.isFinite(bestScore) ? bestScore : null;
     return best;
   }
 }
