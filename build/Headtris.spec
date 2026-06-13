@@ -8,8 +8,8 @@ hiddenimports += collect_submodules('flask_socketio')
 a = Analysis(
     ['..\\launcher.py'],
     pathex=[],
-    binaries=[('C:\\Users\\user\\Desktop\\tetrio_ai_web_runner_v56_7_cold_clear_strict_debug\\backend\\cold_clear\\cold_clear.dll', 'backend\\cold_clear')],
-    datas=[('C:\\Users\\user\\Desktop\\tetrio_ai_web_runner_v56_7_cold_clear_strict_debug\\frontend', 'frontend')],
+    binaries=[('C:\\Users\\simon\\OneDrive\\Desktop\\Headtris\\backend\\cold_clear\\cold_clear.dll', 'backend\\cold_clear')],
+    datas=[('C:\\Users\\simon\\OneDrive\\Desktop\\Headtris\\frontend', 'frontend')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

@@ -26,23 +26,35 @@
 .backend-status.ok { color: #72ef8f; }
 .backend-status.bad { color: var(--danger); }
 
-.battle-stage {
+.gameplay-core-scale-wrap {
   width: min(1360px, 100vw);
-  margin: 12px auto 0;
+  margin: calc(12px + var(--gameplay-stage-lift)) auto 0;
   padding: 0 14px;
+  overflow: visible;
+}
+
+.gameplay-core-scale-inner {
+  transform: scale(var(--gameplay-scale, 1));
+  transform-origin: center var(--board-center-y);
+}
+
+.battle-stage {
+  width: 100%;
+  margin: 0 auto;
+  padding: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   justify-content: center;
   align-items: start;
-  gap: 8px;
+  gap: var(--gameplay-gap);
   overflow: visible;
 }
 
 .player-field {
   display: grid;
-  grid-template-columns: 165px 44px 300px 150px;
+  grid-template-columns: var(--gameplay-side-width) var(--gameplay-garbage-width) var(--board-width) var(--gameplay-next-width);
   justify-content: center;
-  gap: 8px;
+  gap: var(--gameplay-gap);
   align-items: start;
   overflow: visible;
 }
@@ -56,11 +68,11 @@
   position: relative;
   background: var(--panel);
   border: 3px solid var(--line);
-  min-height: 118px;
+  min-height: 106px;
 }
 
 .hold-panel,
-.next-panel { margin-top: 90px; }
+.next-panel { margin-top: var(--gameplay-panel-top); }
 
 .panel-title {
   position: absolute;
@@ -69,39 +81,39 @@
   padding: 0 8px 2px 0;
   background: #fff;
   color: #111;
-  font-size: 26px;
+  font-size: 23px;
   line-height: 1;
   letter-spacing: 1px;
   font-weight: 900;
 }
 
-.hold-panel canvas { margin-top: 20px; }
+.hold-panel canvas { margin-top: 18px; }
 .next-panel {
-  height: 516px;
+  height: 464px;
   border-right-width: 4px;
   border-bottom-right-radius: 9px;
 }
-.next-panel canvas { margin-top: 22px; }
+.next-panel canvas { margin-top: 20px; }
 
 .board-shell { position: relative; }
 .board-shell canvas {
   display: block;
-  width: 300px;
-  height: 690px;
+  width: var(--board-width);
+  height: var(--board-height);
   background: transparent;
   border: none;
   box-shadow: none;
 }
 
 .nameplate {
-  height: 26px;
+  height: 23px;
   display: flex;
   align-items: center;
   justify-content: center;
   color: rgba(236,243,255,.84);
   letter-spacing: 1.7px;
   font-weight: 850;
-  font-size: 18px;
+  font-size: 16px;
   text-shadow: 0 2px 5px rgba(0,0,0,.82);
 }
 
@@ -151,8 +163,8 @@
   position: absolute;
   left: 0;
   top: var(--hidden-board-top, -510px);
-  width: 300px;
-  height: 600px;
+  width: var(--board-width);
+  height: var(--hidden-board-height);
   pointer-events: none;
   z-index: 3;
   background: transparent !important;

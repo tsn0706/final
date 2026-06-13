@@ -373,7 +373,14 @@
 .ai-card__portrait--stacker { color: #7ecbff; }
 .ai-card__portrait--cheese { color: #93ff7a; }
 .ai-card__portrait--cold { color: #68f0ff; }
+.ai-card__portrait--policy-v2 { color: #8deeff; }
 .ai-card__portrait--unknown { color: #c47aff; }
+
+.ai-card__portrait--cold span,
+.ai-card__portrait--policy-v2 span {
+  font-size: clamp(58px, 6.5vw, 118px);
+  letter-spacing: .04em;
+}
 
 .ai-card__body {
   position: relative;

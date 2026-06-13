@@ -45,87 +45,7 @@
       </div>
 
       <div class="arena-layout">
-        <div class="arena-cards" aria-label="AI selection cards">
-          <article class="ai-card selected" data-ai-card="no-tspin">
-            <div class="ai-card__scanline"></div>
-            <svg class="ai-card__activation" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <path data-step="1" d="M50 41 L50 61" />
-              <path data-step="2" d="M28 31 H72 V76 H28 V31" />
-              <path data-step="3" d="M32 36 V72 M68 36 V72" />
-              <path data-step="4" d="M50 9 L100 50 L50 91 L0 50 Z" />
-              <path data-step="5" d="M8 6 H92" />
-              <path data-step="6" d="M5 4 H95 V92 H5 V4" />
-              <path data-step="7" d="M5 88 H95 M5 96 H95" />
-            </svg>
-            <div class="ai-card__portrait ai-card__portrait--stacker"><span>I</span></div>
-            <div class="ai-card__body">
-              <h2>40L Player</h2>
-              <p>Sprint Trainer</p>
-            </div>
-          </article>
-
-          <article class="ai-card" data-ai-card="cheese-digger">
-            <div class="ai-card__scanline"></div>
-            <svg class="ai-card__activation" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <path data-step="1" d="M50 41 L50 61" />
-              <path data-step="2" d="M28 31 H72 V76 H28 V31" />
-              <path data-step="3" d="M32 36 V72 M68 36 V72" />
-              <path data-step="4" d="M50 9 L100 50 L50 91 L0 50 Z" />
-              <path data-step="5" d="M8 6 H92" />
-              <path data-step="6" d="M5 4 H95 V92 H5 V4" />
-              <path data-step="7" d="M5 88 H95 M5 96 H95" />
-            </svg>
-            <div class="ai-card__portrait ai-card__portrait--cheese">
-              <svg class="cheese-triangle-icon" viewBox="0 0 120 120" aria-hidden="true">
-                <path class="cheese-triangle-fill" d="M60 14 L104 96 H16 Z" />
-                <path class="cheese-triangle-cut cheese-triangle-cut--left" d="M60 14 L48 96" />
-                <path class="cheese-triangle-cut cheese-triangle-cut--right" d="M60 14 L74 96" />
-                <path class="cheese-triangle-cut cheese-triangle-cut--base" d="M32 72 H88" />
-                <path class="cheese-triangle-edge" d="M60 14 L104 96 H16 Z" />
-              </svg>
-            </div>
-            <div class="ai-card__body">
-              <h2>Cheese Digger</h2>
-              <p>Downstack Specialist</p>
-            </div>
-          </article>
-
-          <article class="ai-card" data-ai-card="cold-clear">
-            <div class="ai-card__scanline"></div>
-            <svg class="ai-card__activation" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <path data-step="1" d="M50 41 L50 61" />
-              <path data-step="2" d="M28 31 H72 V76 H28 V31" />
-              <path data-step="3" d="M32 36 V72 M68 36 V72" />
-              <path data-step="4" d="M50 9 L100 50 L50 91 L0 50 Z" />
-              <path data-step="5" d="M8 6 H92" />
-              <path data-step="6" d="M5 4 H95 V92 H5 V4" />
-              <path data-step="7" d="M5 88 H95 M5 96 H95" />
-            </svg>
-            <div class="ai-card__portrait ai-card__portrait--cold"><span>⬢</span></div>
-            <div class="ai-card__body">
-              <h2>Cold Clear</h2>
-              <p>Reference AI</p>
-            </div>
-          </article>
-
-          <article class="ai-card locked" data-ai-card="rl-prototype" aria-disabled="true">
-            <div class="ai-card__scanline"></div>
-            <svg class="ai-card__activation" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <path data-step="1" d="M50 41 L50 61" />
-              <path data-step="2" d="M28 31 H72 V76 H28 V31" />
-              <path data-step="3" d="M32 36 V72 M68 36 V72" />
-              <path data-step="4" d="M50 9 L100 50 L50 91 L0 50 Z" />
-              <path data-step="5" d="M8 6 H92" />
-              <path data-step="6" d="M5 4 H95 V92 H5 V4" />
-              <path data-step="7" d="M5 88 H95 M5 96 H95" />
-            </svg>
-            <div class="ai-card__portrait ai-card__portrait--unknown"><span>?</span></div>
-            <div class="ai-card__body">
-              <h2>???</h2>
-              <p>Training...</p>
-            </div>
-          </article>
-        </div>
+        <div class="arena-cards" id="arena-cards" aria-label="AI selection cards"></div>
 
         <aside class="arena-detail" aria-label="AI profile and match settings">
           <div class="arena-detail__status arena-profile-module" id="arena-detail-status">STATUS : READY</div>
@@ -226,81 +146,83 @@
     <div id="match-round-state" class="match-score-hud__state">MATCH ACTIVE</div>
   </div>
 
-  <main class="battle-stage">
-    <section class="player-field left-field">
-      <aside class="info-column">
-        <div class="mini-panel hold-panel">
-          <div class="panel-title">HOLD</div>
-          <canvas id="player-hold" width="156" height="110"></canvas>
-        </div>
-        <div class="clear-status-panel" id="player-clear-status" aria-label="Player clear status"></div>
-        <div class="battle-stats side-stats compact-match-stats">
-          <div class="stat-line"><span>PIECES</span><b id="player-pieces">0</b><em id="player-pps">0.00/S</em></div>
-          <div class="stat-line"><span>ATTACK</span><b id="player-attack">0</b><em id="player-apm">0.00/M</em></div>
-          <div class="stat-line"><span>TIME</span><b id="player-time">0:00.000</b></div>
-        </div>
-      </aside>
+  <div class="gameplay-core-scale-wrap">
+    <main class="battle-stage gameplay-core-scale-inner">
+      <section class="player-field left-field">
+        <aside class="info-column">
+          <div class="mini-panel hold-panel">
+            <div class="panel-title">HOLD</div>
+            <canvas id="player-hold" width="140" height="99"></canvas>
+          </div>
+          <div class="clear-status-panel" id="player-clear-status" aria-label="Player clear status"></div>
+          <div class="battle-stats side-stats compact-match-stats">
+            <div class="stat-line"><span>PIECES</span><b id="player-pieces">0</b><em id="player-pps">0.00/S</em></div>
+            <div class="stat-line"><span>ATTACK</span><b id="player-attack">0</b><em id="player-apm">0.00/M</em></div>
+            <div class="stat-line"><span>TIME</span><b id="player-time">0:00.000</b></div>
+          </div>
+        </aside>
 
-      <aside class="garbage-column" aria-label="Player garbage queue">
-        <div class="garbage-title">GARBAGE</div>
-        <div class="garbage-meter" id="player-garbage-meter" aria-label="Player garbage meter">
-          <div class="garbage-packets"></div>
-          <div class="garbage-cap-line"></div>
-          <div class="garbage-overflow"></div>
-        </div>
-      </aside>
+        <aside class="garbage-column" aria-label="Player garbage queue">
+          <div class="garbage-title">GARBAGE</div>
+          <div class="garbage-meter" id="player-garbage-meter" aria-label="Player garbage meter">
+            <div class="garbage-packets"></div>
+            <div class="garbage-cap-line"></div>
+            <div class="garbage-overflow"></div>
+          </div>
+        </aside>
 
-      <section class="board-shell">
-        <canvas id="player-board" width="300" height="690"></canvas>
-        <div class="nameplate" id="player-status">PLAYER</div>
+        <section class="board-shell">
+          <canvas id="player-board" width="270" height="621"></canvas>
+          <div class="nameplate" id="player-status">PLAYER</div>
 
+        </section>
+
+        <aside class="next-column">
+          <div class="mini-panel next-panel">
+            <div class="panel-title">NEXT</div>
+            <canvas id="player-next" width="135" height="450"></canvas>
+          </div>
+        </aside>
       </section>
 
-      <aside class="next-column">
-        <div class="mini-panel next-panel">
-          <div class="panel-title">NEXT</div>
-          <canvas id="player-next" width="150" height="500"></canvas>
-        </div>
-      </aside>
-    </section>
+      <section class="player-field right-field">
+        <aside class="info-column">
+          <div class="mini-panel hold-panel">
+            <div class="panel-title">HOLD</div>
+            <canvas id="ai-hold" width="140" height="99"></canvas>
+          </div>
+          <div class="clear-status-panel" id="ai-clear-status" aria-label="AI clear status"></div>
+          <div class="battle-stats side-stats compact-match-stats">
+            <div class="stat-line"><span>PIECES</span><b id="ai-pieces">0</b><em id="ai-pps">0.00/S</em></div>
+            <div class="stat-line"><span>ATTACK</span><b id="ai-attack">0</b><em id="ai-apm">0.00/M</em></div>
+            <div class="stat-line"><span>TIME</span><b id="ai-time">0:00.000</b></div>
+          </div>
+        </aside>
 
-    <section class="player-field right-field">
-      <aside class="info-column">
-        <div class="mini-panel hold-panel">
-          <div class="panel-title">HOLD</div>
-          <canvas id="ai-hold" width="156" height="110"></canvas>
-        </div>
-        <div class="clear-status-panel" id="ai-clear-status" aria-label="AI clear status"></div>
-        <div class="battle-stats side-stats compact-match-stats">
-          <div class="stat-line"><span>PIECES</span><b id="ai-pieces">0</b><em id="ai-pps">0.00/S</em></div>
-          <div class="stat-line"><span>ATTACK</span><b id="ai-attack">0</b><em id="ai-apm">0.00/M</em></div>
-          <div class="stat-line"><span>TIME</span><b id="ai-time">0:00.000</b></div>
-        </div>
-      </aside>
+        <aside class="garbage-column" aria-label="AI garbage queue">
+          <div class="garbage-title">GARBAGE</div>
+          <div class="garbage-meter" id="ai-garbage-meter" aria-label="AI garbage meter">
+            <div class="garbage-packets"></div>
+            <div class="garbage-cap-line"></div>
+            <div class="garbage-overflow"></div>
+          </div>
+        </aside>
 
-      <aside class="garbage-column" aria-label="AI garbage queue">
-        <div class="garbage-title">GARBAGE</div>
-        <div class="garbage-meter" id="ai-garbage-meter" aria-label="AI garbage meter">
-          <div class="garbage-packets"></div>
-          <div class="garbage-cap-line"></div>
-          <div class="garbage-overflow"></div>
-        </div>
-      </aside>
+        <section class="board-shell">
+          <canvas id="ai-board" width="270" height="621"></canvas>
+          <div class="nameplate" id="ai-status">AI</div>
 
-      <section class="board-shell">
-        <canvas id="ai-board" width="300" height="690"></canvas>
-        <div class="nameplate" id="ai-status">AI</div>
+        </section>
 
+        <aside class="next-column">
+          <div class="mini-panel next-panel">
+            <div class="panel-title">NEXT</div>
+            <canvas id="ai-next" width="135" height="450"></canvas>
+          </div>
+        </aside>
       </section>
-
-      <aside class="next-column">
-        <div class="mini-panel next-panel">
-          <div class="panel-title">NEXT</div>
-          <canvas id="ai-next" width="150" height="500"></canvas>
-        </div>
-      </aside>
-    </section>
-  </main>
+    </main>
+  </div>
 
   <footer class="bottom-menu">
     <div class="rotation-debug" id="rotation-debug">ROT: -</div>
@@ -392,6 +314,18 @@
               <label><input type="radio" name="background-density-choice" value="100"><span>100%</span></label>
             </div>
             <span class="setting-note">Lower values reduce background block count.</span>
+          </div>
+          <div class="setting-row gameplay-scale-row">
+            <div class="gameplay-scale-heading">
+              <label for="gameplay-scale">GAMEPLAY SCALE</label>
+              <span class="gameplay-scale-readout"><b id="gameplay-scale-value">100%</b></span>
+            </div>
+            <div class="gameplay-scale-control">
+              <input id="gameplay-scale" class="gameplay-scale-slider" type="range" min="30" max="100" step="1" value="100" />
+              <div class="gameplay-scale-ticks" aria-hidden="true">
+                <span>30</span><span>50</span><span>70</span><span>85</span><span>100</span>
+              </div>
+            </div>
           </div>
           <div class="setting-row radio-row terminal-choice-row"><span class="row-label">BACKGROUND</span><label class="checkbox-row compact terminal-toggle"><input id="graphics-background-blocks" type="checkbox" /><span>ON</span></label></div>
           <div class="setting-row radio-row terminal-choice-row"><span class="row-label">BG COLLISION</span><label class="checkbox-row compact terminal-toggle"><input id="graphics-background-collision" type="checkbox" /><span>ON</span></label></div>

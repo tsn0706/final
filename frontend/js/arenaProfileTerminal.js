@@ -26,6 +26,13 @@ function chargeCount(value) {
 }
 
 function profileMeta(profile) {
+  if (profile?.meta) {
+    return {
+      type: profile.meta.type || 'EXPERIMENTAL MODEL',
+      style: profile.meta.style || 'TRAINING',
+      tspin: profile.meta.tspin || 'UNKNOWN',
+    };
+  }
   switch (profile?.id) {
     case 'no-tspin':
       return { type: 'SPRINT TRAINER', style: 'STACKING / TETRIS', tspin: 'DISABLED' };

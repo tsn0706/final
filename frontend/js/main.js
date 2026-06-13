@@ -295,6 +295,8 @@ function applyGraphicsSettings() {
   document.body.classList.toggle('graphics-no-trails', !g.trails);
   document.body.classList.toggle('graphics-no-glow', !g.glowEffects);
   document.body.classList.toggle('graphics-no-garbage-anim', !g.garbageAnimations);
+  const gameplayScale = Math.max(30, Math.min(100, Number(g.gameplayScale) || 100)) / 100;
+  document.documentElement.style.setProperty('--gameplay-scale', String(gameplayScale));
   background.applyGraphics?.(g);
   attackEnergyEffect.applyGraphics?.(g);
   allClearEffect.applyGraphics?.(g);

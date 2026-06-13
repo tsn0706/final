@@ -40,4 +40,16 @@ def decide(snapshot: dict[str, Any]) -> dict[str, Any]:
     if not path.exists():
         return {"ok": False, "error": f"Policy v2 model not found: {path}"}
     action = predict_single_state(snapshot, model_path=path, device=POLICY_DEVICE)
+    print(
+        "[POLICY V2 BACKEND DECISION]",
+        {
+            "current": snapshot.get("current"),
+            "hold": action.get("hold"),
+            "rotation": action.get("rotation"),
+            "x": action.get("x"),
+            "operations": action.get("operations"),
+            "value": action.get("value"),
+        },
+        flush=True,
+    )
     return {"ok": True, **action}

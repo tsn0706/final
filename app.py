@@ -21,6 +21,11 @@ try:
 except Exception:
     cold_clear_adapter = None
 
+try:
+    from backend import policy_v2_adapter
+except Exception:
+    policy_v2_adapter = None
+
 app = Flask(__name__, static_folder=str(FRONTEND_DIR), static_url_path="")
 
 try:
@@ -38,12 +43,14 @@ def index():
 @app.get("/api/health")
 def health():
     cold_clear = cold_clear_adapter.status() if cold_clear_adapter else {"available": False, "error": "backend/cold_clear/cold_clear_adapter.py not found"}
+    policy_v2 = policy_v2_adapter.status() if policy_v2_adapter else {"available": False, "error": "backend/policy_v2_adapter.py not found"}
     return jsonify({
         "ok": True,
         "backend": "flask",
         "socketio": socketio is not None,
         "ai_ready": bool(cold_clear.get("available")),
         "cold_clear": cold_clear,
+        "policy_v2": policy_v2,
         "message": "Backend is running."
     })
 
@@ -53,6 +60,14 @@ def ai_decide():
     data = request.get_json(silent=True) or {}
     kind = data.get("kind", "cold-clear")
     snapshot = data.get("snapshot") or data
+    if kind == "policy-v2":
+        if policy_v2_adapter is None:
+            return jsonify({"ok": False, "error": "backend/policy_v2_adapter.py not found"}), 500
+        try:
+            return jsonify(policy_v2_adapter.decide(snapshot))
+        except Exception as exc:
+            return jsonify({"ok": False, "error": f"Policy v2 adapter error: {exc}"}), 500
+
     if kind != "cold-clear":
         return jsonify({"ok": False, "error": f"Unsupported backend AI kind: {kind}"}), 400
     if cold_clear_adapter is None:

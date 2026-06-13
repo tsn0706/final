@@ -7,6 +7,18 @@
   --panel-soft: rgba(20,20,24,.82);
   --accent: #58b7ff;
   --danger: #ff6b6b;
+  --gameplay-scale: 1;
+  --base-cell-size: 27px;
+  --board-width: calc(var(--base-cell-size) * 10);
+  --board-height: calc(var(--base-cell-size) * 23);
+  --board-center-y: 310.5px;
+  --hidden-board-height: calc(var(--base-cell-size) * 20);
+  --gameplay-side-width: 149px;
+  --gameplay-garbage-width: 40px;
+  --gameplay-next-width: 135px;
+  --gameplay-gap: 7px;
+  --gameplay-panel-top: 81px;
+  --gameplay-stage-lift: -51px;
 }
 
 * { box-sizing: border-box; }

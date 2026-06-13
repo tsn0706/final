@@ -481,6 +481,51 @@ export class Game {
   }
 
   forcePlacement(action = {}) {
+    const cloneCurrent = (current) => current ? {
+      ...current,
+      lastKick: current.lastKick ? { ...current.lastKick } : null,
+    } : null;
+    const before = {
+      current: cloneCurrent(this.current),
+      hold: this.hold,
+      canHold: this.canHold,
+      board: this.board.map(row => [...row]),
+      queue: [...this.queue],
+      combo: this.combo,
+      b2b: this.b2b,
+      b2bCount: this.b2bCount,
+      pendingGarbage: this.pendingGarbage,
+      pendingGarbageQueue: [...(this.pendingGarbageQueue || [])],
+      lastAttack: this.lastAttack,
+      totalAttack: this.totalAttack,
+      lastClearStatus: [...(this.lastClearStatus || [])],
+      lockAcc: this.lockAcc,
+      lockResets: this.lockResets,
+      spawnAutoDropMs: this.spawnAutoDropMs,
+      dead: this.dead,
+      piecesPlaced: this.piecesPlaced,
+    };
+    const fail = () => {
+      this.current = cloneCurrent(before.current);
+      this.hold = before.hold;
+      this.canHold = before.canHold;
+      this.board = before.board.map(row => [...row]);
+      this.queue = [...before.queue];
+      this.combo = before.combo;
+      this.b2b = before.b2b;
+      this.b2bCount = before.b2bCount;
+      this.pendingGarbage = before.pendingGarbage;
+      this.pendingGarbageQueue = [...before.pendingGarbageQueue];
+      this.lastAttack = before.lastAttack;
+      this.totalAttack = before.totalAttack;
+      this.lastClearStatus = [...before.lastClearStatus];
+      this.lockAcc = before.lockAcc;
+      this.lockResets = before.lockResets;
+      this.spawnAutoDropMs = before.spawnAutoDropMs;
+      this.dead = before.dead;
+      this.piecesPlaced = before.piecesPlaced;
+      return null;
+    };
     const {
       hold = false,
       rotation = 0,
@@ -490,15 +535,15 @@ export class Game {
     } = action;
 
     if (hold) this.holdPiece();
-    if (this.dead) return null;
+    if (this.dead) return fail();
 
     this.current.rot = rotation % 4;
     this.current.x = x;
     this.current.y = Number.isFinite(y) ? y : SPAWN.y;
 
-    if (!this.valid(this.current)) return null;
+    if (!this.valid(this.current)) return fail();
     if (source === 'cold-clear' && Number.isFinite(y) && this.valid({ ...this.current, y: this.current.y - 1 })) {
-      return null;
+      return fail();
     }
 
     if (source === 'cold-clear' && this.current.piece === 'T') {
@@ -516,10 +561,12 @@ export class Game {
     }
 
     if (source === 'cold-clear' && Number.isFinite(y)) {
-      return this.lock();
+      const result = this.lock();
+      return result === null ? fail() : result;
     }
 
-    return this.hardDrop();
+    const result = this.hardDrop();
+    return result === null ? fail() : result;
   }
 }
 

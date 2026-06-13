@@ -21,6 +21,7 @@ export class SettingsPanel {
     this.graphicsDraft = normalizeGraphics({ ...(this.settings.graphics || DEFAULT_GRAPHICS) });
     this.graphicsIds = {
       effectsQuality: 'effects-quality', backgroundDensity: 'background-density',
+      gameplayScale: 'gameplay-scale',
       backgroundBlocks: 'graphics-background-blocks', backgroundCollision: 'graphics-background-collision', backgroundMouseInteraction: 'graphics-background-mouse-interaction', trails: 'graphics-trails', glowEffects: 'graphics-glow',
       screenShake: 'graphics-screen-shake', garbageAnimations: 'graphics-garbage-animations',
     };
@@ -218,13 +219,36 @@ export class SettingsPanel {
     const setChecked = (key, value) => { const el = $(this.graphicsIds[key]); if (el) el.checked = !!value; };
     setValue('effectsQuality', g.effectsQuality);
     setValue('backgroundDensity', g.backgroundDensity);
+    const scale = clampNumber(g.gameplayScale, 30, 100, DEFAULT_GRAPHICS.gameplayScale);
+    const scaleInput = $(this.graphicsIds.gameplayScale);
+    if (scaleInput) {
+      scaleInput.value = String(scale);
+      this.updateGameplayScaleSliderFill(scaleInput, scale);
+    }
+    const scaleValue = $('gameplay-scale-value');
+    if (scaleValue) scaleValue.textContent = `${scale}%`;
     for (const key of GRAPHICS_BOOL_KEYS) setChecked(key, g[key]);
+  }
+
+  updateGameplayScaleSliderFill(input, value = input?.value) {
+    if (!input) return;
+    const min = Number(input.min || 30);
+    const max = Number(input.max || 100);
+    const n = clampNumber(value, min, max, DEFAULT_GRAPHICS.gameplayScale);
+    const pct = ((n - min) / Math.max(1, max - min)) * 100;
+    input.style.setProperty('--scale-fill', `${pct}%`);
+    input.parentElement?.style.setProperty('--scale-fill', `${pct}%`);
   }
 
   bindGraphicsInputs() {
     document.querySelectorAll('.graphics-segment-group input[type="radio"]').forEach(input => {
       input.addEventListener('change', () => this.syncGraphicsDraftFromInputs());
     });
+    const scaleInput = $(this.graphicsIds.gameplayScale);
+    if (scaleInput) {
+      scaleInput.addEventListener('input', () => this.syncGraphicsDraftFromInputs());
+      scaleInput.addEventListener('change', () => this.syncGraphicsDraftFromInputs());
+    }
     for (const key of GRAPHICS_BOOL_KEYS) {
       const el = $(this.graphicsIds[key]);
       if (el) el.addEventListener('change', () => this.syncGraphicsDraftFromInputs());
@@ -243,6 +267,7 @@ export class SettingsPanel {
       ...this.graphicsDraft,
       effectsQuality: hiddenValue('effectsQuality', this.graphicsDraft.effectsQuality),
       backgroundDensity: Number(hiddenValue('backgroundDensity', this.graphicsDraft.backgroundDensity)),
+      gameplayScale: clampNumber($(this.graphicsIds.gameplayScale)?.value, 30, 100, DEFAULT_GRAPHICS.gameplayScale),
       ...Object.fromEntries(GRAPHICS_BOOL_KEYS.map(key => [key, checked(key)])),
     });
     this.writeGraphicsDraftToInputs();

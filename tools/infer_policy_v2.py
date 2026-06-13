@@ -102,6 +102,11 @@ def action_to_operations(state: dict[str, Any], action: dict[str, Any]) -> list[
         start_rot = 0
 
     target_rot = int(action["rotation"]) % 4
+    target_x = int(action["x"])
+    action["debug_start_x"] = start_x
+    action["debug_start_rot"] = start_rot
+    action["debug_target_x"] = target_x
+    action["debug_target_rot"] = target_rot
     diff = (target_rot - start_rot) % 4
     if diff == 1:
         operations.append("CW")
@@ -110,7 +115,7 @@ def action_to_operations(state: dict[str, Any], action: dict[str, Any]) -> list[
     elif diff == 3:
         operations.append("CCW")
 
-    dx = int(action["x"]) - start_x
+    dx = target_x - start_x
     if dx < 0:
         operations.extend(["Left"] * abs(dx))
     elif dx > 0:

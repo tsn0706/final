@@ -35,6 +35,98 @@ function logAiMoveResult({ ai, snapshot, action, result }) {
   });
 }
 
+function isFullPolicyDebugEnabled() {
+  return typeof window !== 'undefined' && window.headtris?.debug?.aiMoves === true;
+}
+
+function pushPolicyDebugSummary(summary) {
+  if (typeof window === 'undefined') return;
+  if (!Array.isArray(window.policyDebugLogs)) window.policyDebugLogs = [];
+  window.policyDebugLogs.push(summary);
+  if (window.policyDebugLogs.length > 100) {
+    window.policyDebugLogs.splice(0, window.policyDebugLogs.length - 100);
+  }
+}
+
+function buildPolicyV2Summary(snapshot, action, { isLegal, reason }) {
+  return {
+    piece: action?.piece || snapshot?.current?.piece || null,
+    x: Number(action?.x ?? 0),
+    rotation: Number(action?.rotation ?? action?.rot ?? 0),
+    operations: Array.isArray(action?.operations) ? [...action.operations] : [],
+    value: action?.value ?? null,
+    isLegal,
+    reason,
+  };
+}
+
+function logPolicyV2Summary(snapshot, action, result, reason) {
+  const summary = buildPolicyV2Summary(snapshot, action, {
+    isLegal: result !== null,
+    reason,
+  });
+  pushPolicyDebugSummary(summary);
+  const log = summary.isLegal ? console.debug : console.error;
+  log('[POLICY V2 SUMMARY]', summary);
+}
+
+function buildPolicyV2IllegalActionDiagnostic(snapshot, action) {
+  const hold = !!action?.hold;
+  const piece = hold ? (snapshot?.hold || snapshot?.queue?.[0] || null) : (snapshot?.current?.piece || null);
+  const predictedRotation = Number(action?.rotation ?? action?.rot ?? 0);
+  const predictedX = Number(action?.x ?? 0);
+  const legalPlacements = piece ? enumerateGroundedPlacements(snapshot, piece, hold) : [];
+  const sameRotationPlacements = legalPlacements.filter((placement) => placement.rotation === predictedRotation);
+  const sameRotationLegalX = Array.from(new Set(sameRotationPlacements.map((placement) => placement.x)))
+    .sort((a, b) => a - b);
+
+  return {
+    currentPiece: snapshot?.current?.piece || null,
+    predicted: {
+      hold,
+      rotation: predictedRotation,
+      x: predictedX,
+    },
+    snapshotCurrent: snapshot?.current ? {
+      x: snapshot.current.x,
+      y: snapshot.current.y,
+      rot: snapshot.current.rot,
+    } : null,
+    evaluatedPiece: piece,
+    legalPlacementCount: legalPlacements.length,
+    sameRotationLegalX,
+    legalPlacementsFirst20: legalPlacements.slice(0, 20),
+    predictedXInSameRotationLegalX: sameRotationLegalX.includes(predictedX),
+    predictedRotationHasAnyLegalPlacement: sameRotationPlacements.length > 0,
+  };
+}
+
+function logPolicyV2IllegalActionDiagnostic(snapshot, action, game) {
+  if (!isFullPolicyDebugEnabled()) return;
+  console.error('[POLICY V2 ILLEGAL ACTION]', {
+    action,
+    snapshot,
+    gameCurrent: game?.current ? { ...game.current } : null,
+    diagnostic: buildPolicyV2IllegalActionDiagnostic(snapshot, action),
+  });
+}
+
+function logPolicyV2ResponseDiagnostic(snapshot, data, action, game) {
+  if (!isFullPolicyDebugEnabled()) return;
+  console.debug('[POLICY V2 RESPONSE DEBUG]', {
+    snapshotCurrent: snapshot?.current || null,
+    data: {
+      hold: data?.hold,
+      rotation: data?.rotation,
+      x: data?.x,
+      operations: data?.operations,
+      value: data?.value,
+    },
+    frontPredictedAction: action,
+    gameCurrent: game?.current ? { ...game.current } : null,
+  });
+}
+
 export class BotController {
   constructor() {
     this.enabled = true;
@@ -67,6 +159,15 @@ export class BotController {
           if (game.dead) return;
           logAiDecision({ ai: this.profileKind, snapshot, action, source: action.source });
           const result = game.forcePlacement(action);
+          if (this.profileKind === 'policy-v2-api') {
+            logPolicyV2Summary(snapshot, action, result, result === null ? 'forcePlacement:null' : 'ok');
+          }
+          if (result === null && this.profileKind === 'policy-v2-api') {
+            logPolicyV2IllegalActionDiagnostic(snapshot, action, game);
+            this.failed = true;
+            this.lastDecisionError = 'invalid_policy_move';
+            return;
+          }
           logAiMoveResult({ ai: this.profileKind, snapshot, action, result });
           if (result) onResult(game, opponent, result);
         })
@@ -91,7 +192,7 @@ export class BotController {
     if (result) onResult(game, opponent, result);
   }
 
-  async decideRemote(snapshot) {
+  async decideRemote(snapshot, game = null) {
     if (this.pendingRemote) return null;
     this.pendingRemote = true;
     try {
@@ -110,14 +211,22 @@ export class BotController {
       }
       if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
       if (isPolicyV2) {
-        return {
+        const rotation = Number(data.rotation);
+        const x = Number(data.x);
+        const action = {
           hold: !!data.hold,
-          rotation: Number(data.rotation) || 0,
-          x: Number(data.x) || 3,
+          rotation: Number.isFinite(rotation) ? rotation : 0,
+          x: Number.isFinite(x) ? x : 3,
           source: 'policy-v2',
           operations: data.operations || [],
           value: data.value,
+          debug_start_x: data.debug_start_x,
+          debug_start_rot: data.debug_start_rot,
+          debug_target_x: data.debug_target_x,
+          debug_target_rot: data.debug_target_rot,
         };
+        logPolicyV2ResponseDiagnostic(snapshot, data, action, game);
+        return action;
       }
       const mapped = actionFromExpectedCells(snapshot, data);
 

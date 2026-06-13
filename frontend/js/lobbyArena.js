@@ -2,6 +2,69 @@ import { $ } from './dom.js';
 import { AI_PROFILES, getDefaultAiProfile } from './aiProfiles.js';
 import { ArenaProfileTerminal } from './arenaProfileTerminal.js';
 
+const ACTIVATION_SVG = `
+  <svg class="ai-card__activation" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <path data-step="1" d="M50 41 L50 61" />
+    <path data-step="2" d="M28 31 H72 V76 H28 V31" />
+    <path data-step="3" d="M32 36 V72 M68 36 V72" />
+    <path data-step="4" d="M50 9 L100 50 L50 91 L0 50 Z" />
+    <path data-step="5" d="M8 6 H92" />
+    <path data-step="6" d="M5 4 H95 V92 H5 V4" />
+    <path data-step="7" d="M5 88 H95 M5 96 H95" />
+  </svg>
+`;
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function cheeseTrianglePortrait() {
+  return `
+    <div class="ai-card__portrait ai-card__portrait--cheese">
+      <svg class="cheese-triangle-icon" viewBox="0 0 120 120" aria-hidden="true">
+        <path class="cheese-triangle-fill" d="M60 14 L104 96 H16 Z" />
+        <path class="cheese-triangle-cut cheese-triangle-cut--left" d="M60 14 L48 96" />
+        <path class="cheese-triangle-cut cheese-triangle-cut--right" d="M60 14 L74 96" />
+        <path class="cheese-triangle-cut cheese-triangle-cut--base" d="M32 72 H88" />
+        <path class="cheese-triangle-edge" d="M60 14 L104 96 H16 Z" />
+      </svg>
+    </div>
+  `;
+}
+
+function portraitMarkup(profile) {
+  const type = profile.portraitType || profile.cardStyle || 'unknown';
+  const portrait = escapeHtml(profile.portrait || '?');
+  if (type === 'cheese-triangle' || type === 'cheese') return cheeseTrianglePortrait();
+  if (type === 'stacker') return `<div class="ai-card__portrait ai-card__portrait--stacker"><span>${portrait || 'I'}</span></div>`;
+  if (type === 'cold') return '<div class="ai-card__portrait ai-card__portrait--cold"><span>CC</span></div>';
+  if (type === 'policy-v2') return '<div class="ai-card__portrait ai-card__portrait--policy-v2"><span>V2</span></div>';
+  return '<div class="ai-card__portrait ai-card__portrait--unknown"><span>?</span></div>';
+}
+
+function cardMarkup(profile, selectedId) {
+  const classes = ['ai-card'];
+  if (profile.id === selectedId) classes.push('selected');
+  if (profile.locked) classes.push('locked');
+  const lockedAttrs = profile.locked ? ' aria-disabled="true"' : '';
+  return `
+    <article class="${classes.join(' ')}" data-ai-card="${escapeHtml(profile.id)}"${lockedAttrs}>
+      <div class="ai-card__scanline"></div>
+      ${ACTIVATION_SVG}
+      ${portraitMarkup(profile)}
+      <div class="ai-card__body">
+        <h2>${escapeHtml(profile.name)}</h2>
+        <p>${escapeHtml(profile.subtitle)}</p>
+      </div>
+    </article>
+  `;
+}
+
 export class LobbyArena {
   constructor({ settings, onStart }) {
     this.settings = settings;
@@ -12,6 +75,7 @@ export class LobbyArena {
   }
 
   init() {
+    this.renderCards();
     this.bindCards();
     this.bindCardRailDrag();
     this.prepareActivationLines();
@@ -25,6 +89,14 @@ export class LobbyArena {
 
   getSelectedProfile() {
     return this.selected;
+  }
+
+  renderCards() {
+    const rail = $('arena-cards');
+    if (!rail) return;
+    rail.innerHTML = AI_PROFILES
+      .map((profile) => cardMarkup(profile, this.selected?.id))
+      .join('');
   }
 
   bindCards() {

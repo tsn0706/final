@@ -3,6 +3,10 @@ import { W, VISIBLE_H, blocks, shapeCells, COLORS } from './pieces.js';
 const SPAWN_VIEW_ROWS = 3; // 主棋盤上方保留 3 格高度作為透明出生視窗。
 const DISPLAY_H = VISIBLE_H + SPAWN_VIEW_ROWS;
 const HIDDEN_VISIBLE_TOP = 40; // 額外顯示 row 20~39 的方塊；背景不畫，超出畫面就讓它自然溢出。
+const HOLD_PREVIEW_CELL = 18;
+const NEXT_PREVIEW_CELL = 20;
+const NEXT_PREVIEW_START_Y = 49;
+const NEXT_PREVIEW_STEP_Y = 77;
 const visibleFieldCache = new Map();
 
 export class Renderer {
@@ -83,14 +87,14 @@ export class Renderer {
       ctx.rect(0, ctx.canvas.height * (1 - progress), ctx.canvas.width, ctx.canvas.height * progress);
       ctx.clip();
     }
-    drawPiecePreview(ctx, piece, ctx.canvas.width / 2, ctx.canvas.height / 2 + 6, 20);
+    drawPiecePreview(ctx, piece, ctx.canvas.width / 2, ctx.canvas.height / 2 + 5, HOLD_PREVIEW_CELL);
     ctx.restore();
   }
 
   drawNext(ctx, queue, matchState = null) {
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     const pieces = queue.slice(0, 5);
-    const cell = 22;
+    const cell = NEXT_PREVIEW_CELL;
     const progress = getStartRevealProgress(matchState);
     ctx.save();
     if (progress < 1) {
@@ -99,7 +103,7 @@ export class Renderer {
       ctx.clip();
     }
     pieces.forEach((p, i) => {
-      drawPiecePreview(ctx, p, ctx.canvas.width / 2, 54 + i * 86, cell);
+      drawPiecePreview(ctx, p, ctx.canvas.width / 2, NEXT_PREVIEW_START_Y + i * NEXT_PREVIEW_STEP_Y, cell);
     });
     ctx.restore();
   }

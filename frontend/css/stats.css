@@ -43,20 +43,20 @@
 .board-shell .battle-stats { display: none !important; }
 
 .compact-match-stats {
-  margin-top: 10px !important;
-  padding: 10px 8px !important;
+  margin-top: 9px !important;
+  padding: 9px 7px !important;
   border: 0 !important;
   background: transparent !important;
   text-align: right !important;
   gap: 0 !important;
-  min-width: 120px;
+  min-width: 108px;
 }
 .compact-match-stats .stat-line {
   display: grid !important;
   grid-template-columns: 1fr;
   justify-items: end;
-  padding: 0 0 12px !important;
-  margin-bottom: 10px;
+  padding: 0 0 11px !important;
+  margin-bottom: 9px;
   border-bottom: 1px solid rgba(255,255,255,.12) !important;
 }
 .compact-match-stats .stat-line:last-child {
@@ -66,7 +66,7 @@
 .compact-match-stats span {
   order: 1;
   color: rgba(214,224,242,.62) !important;
-  font-size: 14px !important;
+  font-size: 13px !important;
   line-height: 1 !important;
   letter-spacing: 1.9px !important;
   font-weight: 800 !important;
@@ -76,7 +76,7 @@
   order: 2;
   margin-top: 2px;
   color: rgba(248,251,255,.95);
-  font-size: 34px !important;
+  font-size: 31px !important;
   line-height: .9 !important;
   font-weight: 900 !important;
   letter-spacing: .4px;
@@ -87,7 +87,7 @@
   margin-top: 2px;
   color: rgba(236,243,255,.78);
   font-style: normal;
-  font-size: 17px;
+  font-size: 15px;
   line-height: 1;
   font-weight: 800;
   letter-spacing: .4px;
@@ -95,7 +95,7 @@
 }
 .compact-match-stats #player-time,
 .compact-match-stats #ai-time {
-  font-size: 28px !important;
+  font-size: 25px !important;
   letter-spacing: -1px;
   white-space: nowrap;
 }
@@ -130,13 +130,11 @@
 }
 
 .match-score-hud {
-  position: fixed;
-  top: 58px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: relative;
   z-index: 8;
   width: clamp(260px, 21vw, 350px);
   min-height: 62px;
+  margin: 10px auto 0;
   padding: 8px 16px 7px;
   pointer-events: none;
   text-align: center;
@@ -247,20 +245,20 @@
 }
 
 @media (max-width: 1180px) {
-  .match-score-hud { top: 72px; width: 300px; }
+  .match-score-hud { width: 300px; }
 }
 
 
 .clear-status-panel {
-  min-height: 74px;
-  margin-top: 10px;
+  min-height: 67px;
+  margin-top: 9px;
   margin-bottom: 4px;
   padding: 2px 8px 0;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 4px;
   pointer-events: none;
 }
 
@@ -269,14 +267,14 @@
 }
 
 .clear-status-badge {
-  max-width: 142px;
-  padding: 3px 7px 2px;
+  max-width: 128px;
+  padding: 3px 6px 2px;
   border-radius: 3px;
   color: rgba(244, 248, 255, .95);
   background: linear-gradient(90deg, rgba(255,255,255,.05), rgba(255,255,255,.14));
   border-right: 2px solid rgba(238, 246, 255, .62);
   font-family: Impact, Haettenschweiler, 'Arial Narrow Bold', sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
   letter-spacing: 1.1px;
   text-align: right;

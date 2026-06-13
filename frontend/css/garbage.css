@@ -1,8 +1,8 @@
 .garbage-column {
   position: relative;
-  margin-top: 90px;
-  width: 44px;
-  height: 600px;
+  margin-top: var(--gameplay-panel-top);
+  width: var(--gameplay-garbage-width);
+  height: var(--hidden-board-height);
   display: flex;
   align-items: stretch;
   justify-content: center;
@@ -11,7 +11,7 @@
 .garbage-title {
   position: absolute;
   left: 50%;
-  top: -30px;
+  top: -27px;
   transform: translateX(-50%);
   padding: 2px 5px;
   border: 1px solid rgba(255,255,255,.52);
@@ -26,13 +26,13 @@
 .garbage-meter {
   position: relative;
   z-index: 1;
-  width: 24px;
-  height: 600px;
+  width: 22px;
+  height: var(--hidden-board-height);
   padding: 2px;
   border: 3px solid rgba(255,255,255,.72);
   border-radius: 0;
   background:
-    repeating-linear-gradient(to top, rgba(255,255,255,.055) 0 27px, rgba(255,255,255,.16) 27px 30px),
+    repeating-linear-gradient(to top, rgba(255,255,255,.055) 0 calc(var(--base-cell-size) - 3px), rgba(255,255,255,.16) calc(var(--base-cell-size) - 3px) var(--base-cell-size)),
     rgba(0,0,0,.52);
   box-shadow: inset 0 0 12px rgba(255,255,255,.04), 0 0 0 1px rgba(0,0,0,.45);
   overflow: visible;
@@ -70,7 +70,7 @@
   position: absolute;
   left: -4px;
   right: -4px;
-  bottom: calc(2px + 8 * 30px);
+  bottom: calc(2px + 8 * var(--base-cell-size));
   height: 0;
   border-top: 2px solid rgba(255,255,255,.86);
   box-shadow: 0 1px 0 rgba(0,0,0,.9);

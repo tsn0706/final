@@ -42,6 +42,7 @@ export const DEFAULT_GRAPHICS = {
   glowEffects: true,
   screenShake: true,
   garbageAnimations: true,
+  gameplayScale: 100,
   showFPS: false,
   showPerformanceOverlay: false,
   showEntityCounter: false,
@@ -245,6 +246,7 @@ export function normalizeGraphics(input = {}) {
   delete g.graphicsPreset;
   delete g.attackEffects;
   g.backgroundDensity = [25, 50, 75, 100].includes(Number(g.backgroundDensity)) ? Number(g.backgroundDensity) : 75;
+  g.gameplayScale = clampGameplayScale(g.gameplayScale);
   for (const key of ['backgroundBlocks','backgroundCollision','backgroundMouseInteraction','trails','glowEffects','screenShake','garbageAnimations']) {
     g[key] = Boolean(g[key]);
   }
@@ -255,4 +257,10 @@ export function normalizeGraphics(input = {}) {
     g[key] = false;
   }
   return g;
+}
+
+function clampGameplayScale(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_GRAPHICS.gameplayScale;
+  return Math.max(30, Math.min(100, Math.round(n)));
 }
