@@ -60,6 +60,21 @@ export const AI_PROFILES = [
     botKind: 'policy-v2-api',
   },
   {
+    id: 'policy-v3',
+    name: 'Policy v3',
+    subtitle: 'Imitation MVP',
+    portrait: 'V3',
+    portraitType: 'policy-v3',
+    meta: {
+      type: 'POLICY VALUE NET',
+      style: 'IMITATION / LOCAL',
+      tspin: 'LEARNED',
+    },
+    description: 'A local policy-value imitation model using the v2 board channel architecture. This MVP uses hold, rotation, and x predictions from the backend adapter.',
+    locked: false,
+    botKind: 'policy-v3-api',
+  },
+  {
     id: 'rl-prototype',
     name: '???',
     subtitle: 'Training...',

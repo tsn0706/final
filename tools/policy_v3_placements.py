@@ -13,6 +13,8 @@ X_MIN = -3
 X_MAX = 12
 Y_MIN = -3
 Y_MAX = H + 2
+SPAWN_X = 3
+SPAWN_Y = 20
 
 PIECES = {"I", "O", "T", "S", "Z", "J", "L"}
 BOARD_CELLS = set(".IOTSZJLG")
@@ -55,6 +57,48 @@ SHAPES: dict[str, list[list[tuple[int, int]]]] = {
         [(0, 1), (1, 1), (2, 1), (0, 2)],
         [(0, 0), (1, 0), (1, 1), (1, 2)],
     ],
+}
+
+JLSTZ_CW_CCW_KICKS: dict[str, list[tuple[int, int]]] = {
+    "0>1": [(0, 0), (-1, 0), (-1, 1), (0, -2), (-1, -2)],
+    "1>0": [(0, 0), (1, 0), (1, -1), (0, 2), (1, 2)],
+    "1>2": [(0, 0), (1, 0), (1, -1), (0, 2), (1, 2)],
+    "2>1": [(0, 0), (-1, 0), (-1, 1), (0, -2), (-1, -2)],
+    "2>3": [(0, 0), (1, 0), (1, 1), (0, -2), (1, -2)],
+    "3>2": [(0, 0), (-1, 0), (-1, -1), (0, 2), (-1, 2)],
+    "3>0": [(0, 0), (-1, 0), (-1, -1), (0, 2), (-1, 2)],
+    "0>3": [(0, 0), (1, 0), (1, 1), (0, -2), (1, -2)],
+}
+
+I_SRS_PLUS_KICKS: dict[str, list[tuple[int, int]]] = {
+    "0>1": [(0, 0), (-2, 0), (1, 0), (-2, -1), (1, 2)],
+    "1>0": [(0, 0), (0, 1), (0, 2), (2, 0), (-1, 0), (2, 1), (-1, -2)],
+    "1>2": [(0, 0), (0, -1), (0, -2), (-1, 0), (2, 0), (-1, 2), (2, -1)],
+    "2>1": [(0, 0), (1, 0), (-2, 0), (1, -2), (-2, 1)],
+    "2>3": [(0, 0), (2, 0), (-1, 0), (2, 1), (-1, -2)],
+    "3>2": [(0, 0), (0, -1), (0, -2), (-2, 0), (1, 0), (-2, -1), (1, 2)],
+    "3>0": [(0, 0), (0, 1), (0, 2), (1, 0), (-2, 0), (1, -2), (-2, 1)],
+    "0>3": [(0, 0), (-1, 0), (2, 0), (-1, 2), (2, -1)],
+}
+
+JLSTZ_180_KICKS: dict[str, list[tuple[int, int]]] = {
+    "0>2": [(0, 0), (0, 1), (1, 1), (-1, 1), (1, 0), (-1, 0)],
+    "2>0": [(0, 0), (0, -1), (-1, -1), (1, -1), (-1, 0), (1, 0)],
+    "1>3": [(0, 0), (1, 0), (1, 2), (1, 1), (0, 2), (0, 1)],
+    "3>1": [(0, 0), (-1, 0), (-1, 2), (-1, 1), (0, 2), (0, 1)],
+}
+
+I_180_KICKS: dict[str, list[tuple[int, int]]] = {
+    "0>2": [(0, 0), (0, 1), (1, 1), (-1, 1), (1, 0), (-1, 0), (2, 0), (-2, 0)],
+    "2>0": [(0, 0), (0, -1), (-1, -1), (1, -1), (-1, 0), (1, 0), (-2, 0), (2, 0)],
+    "1>3": [(0, 0), (1, 0), (1, 2), (1, 1), (0, 2), (0, 1), (2, 0)],
+    "3>1": [(0, 0), (-1, 0), (-1, 2), (-1, 1), (0, 2), (0, 1), (-2, 0)],
+}
+
+O_KICKS: dict[str, list[tuple[int, int]]] = {
+    "0>1": [(0, 0)], "1>2": [(0, 0)], "2>3": [(0, 0)], "3>0": [(0, 0)],
+    "1>0": [(0, 0)], "2>1": [(0, 0)], "3>2": [(0, 0)], "0>3": [(0, 0)],
+    "0>2": [(0, 0)], "2>0": [(0, 0)], "1>3": [(0, 0)], "3>1": [(0, 0)],
 }
 
 
@@ -121,6 +165,24 @@ def _is_valid_position(rows: list[str], piece: str, x: int, y: int, rotation: in
     return True
 
 
+def _norm_rot(rotation: int) -> int:
+    return rotation % 4
+
+
+def _kick_table(piece: str, from_rotation: int, to_rotation: int) -> list[tuple[int, int]]:
+    from_rotation = _norm_rot(from_rotation)
+    to_rotation = _norm_rot(to_rotation)
+    key = f"{from_rotation}>{to_rotation}"
+    delta = (to_rotation - from_rotation + 4) % 4
+    if piece == "O":
+        return O_KICKS.get(key, [(0, 0)])
+    if delta == 2:
+        return (I_180_KICKS if piece == "I" else JLSTZ_180_KICKS).get(key, [(0, 0)])
+    if piece == "I":
+        return I_SRS_PLUS_KICKS.get(key, [(0, 0)])
+    return JLSTZ_CW_CCW_KICKS.get(key, [(0, 0)])
+
+
 def candidate_from_hold_state(state: dict[str, Any], hold: bool) -> dict[str, Any] | None:
     """Resolve the piece that would be placed for a hold/no-hold candidate."""
     current_state = state.get("current_state") or {}
@@ -128,6 +190,10 @@ def candidate_from_hold_state(state: dict[str, Any], hold: bool) -> dict[str, An
     if not hold:
         if isinstance(current_piece, str) and current_piece in PIECES:
             return {"hold": False, "piece": current_piece}
+        return None
+
+    can_hold = state.get("can_hold", state.get("canHold", True))
+    if can_hold is False:
         return None
 
     held = state.get("hold")
@@ -138,6 +204,170 @@ def candidate_from_hold_state(state: dict[str, Any], hold: bool) -> dict[str, An
     if isinstance(queue, list) and queue and isinstance(queue[0], str) and queue[0] in PIECES:
         return {"hold": True, "piece": queue[0]}
     return None
+
+
+def _spawn_candidate_state(state: dict[str, Any], hold: bool) -> tuple[str, int, int, int] | None:
+    base = candidate_from_hold_state(state, hold)
+    if base is None:
+        return None
+    return base["piece"], SPAWN_X, SPAWN_Y, 0
+
+
+def candidate_spawn_info(state: dict[str, Any], hold: bool) -> dict[str, Any]:
+    base = candidate_from_hold_state(state, hold)
+    if base is None:
+        return {
+            "hold": bool(hold),
+            "piece": None,
+            "x": SPAWN_X,
+            "y": SPAWN_Y,
+            "rotation": 0,
+            "cells": [],
+            "valid": False,
+        }
+
+    piece = base["piece"]
+    rows = _board_rows(state.get("board"))
+    cells = placement_cells(piece, SPAWN_X, SPAWN_Y, 0)
+    return {
+        "hold": bool(hold),
+        "piece": piece,
+        "x": SPAWN_X,
+        "y": SPAWN_Y,
+        "rotation": 0,
+        "cells": cells,
+        "valid": bool(rows is not None and _is_valid_position(rows, piece, SPAWN_X, SPAWN_Y, 0)),
+    }
+
+
+def _reconstruct_path(
+    parents: dict[tuple[int, int, int], tuple[tuple[int, int, int], str] | None],
+    key: tuple[int, int, int],
+) -> list[str]:
+    path: list[str] = []
+    current = key
+    while parents.get(current) is not None:
+        previous, action = parents[current]  # type: ignore[misc]
+        path.append(action)
+        current = previous
+    path.reverse()
+    return path
+
+
+def _rotation_transition(
+    rows: list[str],
+    piece: str,
+    x: int,
+    y: int,
+    rotation: int,
+    delta: int,
+) -> tuple[int, int, int] | None:
+    to_rotation = _norm_rot(rotation + delta)
+    for kx, ky in _kick_table(piece, rotation, to_rotation):
+        nx = x + kx
+        ny = y + ky
+        if _is_valid_position(rows, piece, nx, ny, to_rotation):
+            return nx, ny, to_rotation
+    return None
+
+
+def _reachable_map(rows: list[str], piece: str, hold: bool, include_path: bool = False) -> list[dict[str, Any]]:
+    start = (piece, SPAWN_X, SPAWN_Y, 0)
+    if not _is_valid_position(rows, piece, SPAWN_X, SPAWN_Y, 0):
+        return []
+
+    queue = [start]
+    start_key = start[1:]
+    visited = {start_key}
+    parents: dict[tuple[int, int, int], tuple[tuple[int, int, int], str] | None] = {start_key: None}
+    grounded: dict[tuple[tuple[int, int], ...], dict[str, Any]] = {}
+    head = 0
+    while head < len(queue):
+        _, x, y, rotation = queue[head]
+        head += 1
+        current_key = (x, y, rotation)
+
+        if not _is_valid_position(rows, piece, x, y - 1, rotation):
+            cells = placement_cells(piece, x, y, rotation)
+            key = normalize_cells(cells)
+            if key not in grounded:
+                candidate = {
+                    "hold": hold,
+                    "piece": piece,
+                    "rotation": rotation,
+                    "x": x,
+                    "y": y,
+                    "cells": cells,
+                }
+                if include_path:
+                    candidate["reachable_path"] = _reconstruct_path(parents, current_key)
+                    candidate["reachable_path_last_state"] = {
+                        "piece": piece,
+                        "x": x,
+                        "y": y,
+                        "rotation": rotation,
+                    }
+                grounded[key] = candidate
+
+        transitions: list[tuple[str, tuple[int, int, int] | None]] = [
+            ("LEFT", (x - 1, y, rotation)),
+            ("RIGHT", (x + 1, y, rotation)),
+            ("SOFT_DROP", (x, y - 1, rotation)),
+            ("CW", _rotation_transition(rows, piece, x, y, rotation, 1)),
+            ("CCW", _rotation_transition(rows, piece, x, y, rotation, -1)),
+            ("ROT_180", _rotation_transition(rows, piece, x, y, rotation, 2)),
+        ]
+
+        for action, transition in transitions:
+            if transition is None:
+                continue
+            nx, ny, nr = transition
+            key = (nx, ny, nr)
+            if key in visited:
+                continue
+            if not _is_valid_position(rows, piece, nx, ny, nr):
+                continue
+            visited.add(key)
+            parents[key] = (current_key, action)
+            queue.append((piece, nx, ny, nr))
+
+    return list(grounded.values())
+
+
+def reachable_grounded_placements(state: dict[str, Any], hold: bool | None = False, include_path: bool = False) -> list[dict[str, Any]]:
+    rows = _board_rows(state.get("board"))
+    if rows is None:
+        return []
+
+    hold_values = (False, True) if hold is None else (bool(hold),)
+    placements: list[dict[str, Any]] = []
+    seen: set[tuple[bool, tuple[tuple[int, int], ...]]] = set()
+    for hold_value in hold_values:
+        start = _spawn_candidate_state(state, hold_value)
+        if start is None:
+            continue
+        piece, _x, _y, _rotation = start
+        for candidate in _reachable_map(rows, piece, hold_value, include_path=include_path):
+            key = (hold_value, normalize_cells(candidate.get("cells")))
+            if key in seen:
+                continue
+            seen.add(key)
+            placements.append(candidate)
+    return placements
+
+
+def is_reachable_placement(state: dict[str, Any], candidate: dict[str, Any]) -> bool:
+    hold = bool(candidate.get("hold"))
+    expected = normalize_cells(candidate.get("cells") or placement_cells(
+        str(candidate.get("piece")),
+        int(candidate.get("x")),
+        int(candidate.get("y")),
+        int(candidate.get("rotation")),
+    ))
+    for reachable in reachable_grounded_placements(state, hold=hold):
+        if normalize_cells(reachable.get("cells")) == expected:
+            return True
+    return False
 
 
 def enumerate_grounded_placements(state: dict[str, Any], hold: bool | None = None) -> list[dict[str, Any]]:

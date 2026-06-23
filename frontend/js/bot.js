@@ -12,7 +12,7 @@ const DEBUG_AI_MOVES = (() => {
 // 這是永久 debug 系統，未來新增 AI profile 時也應該使用這套 log，不要直接刪除。
 // Keep AI decision and placement logging centralized instead of adding scattered console.debug calls.
 function logAiDecision({ ai, snapshot, action, source = 'builtin', value = null }) {
-  if (!DEBUG_AI_MOVES) return;
+  if (!isAiMoveDebugEnabled(ai)) return;
   console.debug('[AI DECISION]', {
     ai,
     source: action?.source || source,
@@ -26,7 +26,7 @@ function logAiDecision({ ai, snapshot, action, source = 'builtin', value = null 
 }
 
 function logAiMoveResult({ ai, snapshot, action, result }) {
-  if (!DEBUG_AI_MOVES) return;
+  if (!isAiMoveDebugEnabled(ai)) return;
   console.debug('[AI MOVE RESULT]', {
     ai,
     piece: action?.piece || snapshot?.current?.piece || null,
@@ -37,6 +37,25 @@ function logAiMoveResult({ ai, snapshot, action, result }) {
 
 function isFullPolicyDebugEnabled() {
   return typeof window !== 'undefined' && window.headtris?.debug?.aiMoves === true;
+}
+
+function isV3CaptureEnabled() {
+  return typeof window !== 'undefined' && window.headtris?.debug?.v3Capture === true;
+}
+
+function isV3PathCaptureEnabled() {
+  return typeof window !== 'undefined' && window.headtris?.debug?.v3PathCapture === true;
+}
+
+function isV3DecisionCaptureEnabled() {
+  return typeof window !== 'undefined' && window.headtris?.debug?.v3DecisionCapture === true;
+}
+
+function isAiMoveDebugEnabled(ai) {
+  if (ai === 'policy-v2-api' || ai === 'policy-v3-api') {
+    return isFullPolicyDebugEnabled();
+  }
+  return DEBUG_AI_MOVES;
 }
 
 function pushPolicyDebugSummary(summary) {
@@ -50,8 +69,11 @@ function pushPolicyDebugSummary(summary) {
 
 function buildPolicyV2Summary(snapshot, action, { isLegal, reason }) {
   return {
+    policy: 'policy-v2',
     piece: action?.piece || snapshot?.current?.piece || null,
+    hold: !!action?.hold,
     x: Number(action?.x ?? 0),
+    y: Number(action?.y ?? 0),
     rotation: Number(action?.rotation ?? action?.rot ?? 0),
     operations: Array.isArray(action?.operations) ? [...action.operations] : [],
     value: action?.value ?? null,
@@ -60,12 +82,35 @@ function buildPolicyV2Summary(snapshot, action, { isLegal, reason }) {
   };
 }
 
+function logPolicySummary(policyName, snapshot, action, result, reason) {
+  const summary = {
+    policy: policyName,
+    piece: action?.piece || snapshot?.current?.piece || null,
+    hold: !!action?.hold,
+    x: Number(action?.x ?? 0),
+    y: Number(action?.y ?? 0),
+    rotation: Number(action?.rotation ?? action?.rot ?? 0),
+    operations: Array.isArray(action?.operations) ? [...action.operations] : [],
+    value: action?.value ?? null,
+    score: action?.score ?? null,
+    candidate_index: action?.candidate_index ?? null,
+    candidate_count: action?.candidate_count ?? null,
+    isLegal: result !== null,
+    reason,
+  };
+  pushPolicyDebugSummary(summary);
+  if (!isFullPolicyDebugEnabled()) return;
+  const log = summary.isLegal ? console.debug : console.error;
+  log(`[${policyName.toUpperCase()} SUMMARY]`, summary);
+}
+
 function logPolicyV2Summary(snapshot, action, result, reason) {
   const summary = buildPolicyV2Summary(snapshot, action, {
     isLegal: result !== null,
     reason,
   });
   pushPolicyDebugSummary(summary);
+  if (!isFullPolicyDebugEnabled()) return;
   const log = summary.isLegal ? console.debug : console.error;
   log('[POLICY V2 SUMMARY]', summary);
 }
@@ -139,6 +184,10 @@ export class BotController {
     this.lastDecisionError = null;
     this.lastUnmappedDebug = null;
     this.lastBuiltinValue = null;
+    this.unmappedErrorShown = false;
+    this.policyV3MappingErrorShown = false;
+    this.policyV3ForceErrorShown = false;
+    this.v3DecisionTurn = 0;
   }
 
   update(dt, game, opponent, onResult) {
@@ -148,7 +197,12 @@ export class BotController {
     if (this.acc < interval) return;
     this.acc = 0;
 
-    if (this.profileKind === 'cold-clear-api' || this.profileKind === 'policy-v2-api') {
+    if (
+      this.profileKind === 'cold-clear-api' ||
+      this.profileKind === 'policy-v2-api' ||
+      this.profileKind === 'policy-v3-api'
+    ) 
+    {
       const snapshot = game.snapshot();
       this.decideRemote(snapshot, game)
         .then(action => {
@@ -157,15 +211,53 @@ export class BotController {
             return;
           }
           if (game.dead) return;
+          if (this.profileKind === 'policy-v3-api' && !isPolicyV3ReachableVerified(action)) {
+            const failurePayload = buildPolicyV3FailurePayload({
+              reason: 'policy_v3_unreachable_placement',
+              profileKind: this.profileKind,
+              snapshot,
+              responseData: action?.responseData || null,
+              mappedAction: action,
+            });
+            failurePayload.verification_reason = 'policy_v3_not_reachable_verified';
+            capturePolicyV3Failure(failurePayload);
+            if (!this.policyV3MappingErrorShown) {
+              console.error('[POLICY V3 NOT REACHABLE VERIFIED]', failurePayload);
+              this.policyV3MappingErrorShown = true;
+            }
+            this.failed = true;
+            this.lastDecisionError = 'policy_v3_not_reachable_verified';
+            return;
+          }
           logAiDecision({ ai: this.profileKind, snapshot, action, source: action.source });
           const result = game.forcePlacement(action);
           if (this.profileKind === 'policy-v2-api') {
             logPolicyV2Summary(snapshot, action, result, result === null ? 'forcePlacement:null' : 'ok');
           }
-          if (result === null && this.profileKind === 'policy-v2-api') {
-            logPolicyV2IllegalActionDiagnostic(snapshot, action, game);
+          if (this.profileKind === 'policy-v3-api') {
+            logPolicySummary('policy-v3', snapshot, action, result, result === null ? 'forcePlacement:null' : 'ok');
+          }
+          if (result === null && (this.profileKind === 'policy-v2-api' || this.profileKind === 'policy-v3-api')) {
+            if (this.profileKind === 'policy-v2-api') {
+              logPolicyV2IllegalActionDiagnostic(snapshot, action, game);
+            } else {
+              const failurePayload = buildPolicyV3FailurePayload({
+                reason: 'policy_v3_forceplacement_null',
+                profileKind: this.profileKind,
+                snapshot,
+                responseData: action?.responseData || null,
+                mappedAction: action,
+              });
+              capturePolicyV3Failure(failurePayload);
+              if (!this.policyV3ForceErrorShown) {
+                console.error('[POLICY V3 FORCEPLACEMENT NULL]', failurePayload);
+                this.policyV3ForceErrorShown = true;
+              }
+            }
             this.failed = true;
-            this.lastDecisionError = 'invalid_policy_move';
+            this.lastDecisionError = this.profileKind === 'policy-v3-api'
+              ? 'policy_v3_forceplacement_null'
+              : 'invalid_policy_move';
             return;
           }
           logAiMoveResult({ ai: this.profileKind, snapshot, action, result });
@@ -176,7 +268,10 @@ export class BotController {
           // If Cold Clear is broken/mismapped, we want to see it immediately instead of
           // thinking the wrong placement came from Cold Clear.
           if (!this.remoteErrorShown) {
-            console.error('[Cold Clear] move failed. Built-in fallback is disabled for debugging:', err);
+            const label = this.profileKind === 'policy-v3-api'
+              ? 'Policy V3'
+              : (this.profileKind === 'policy-v2-api' ? 'Policy V2' : 'Cold Clear');
+            console.error(`[${label}] move failed. Built-in fallback is disabled for debugging:`, err);
             this.remoteErrorShown = true;
           }
         });
@@ -199,10 +294,15 @@ export class BotController {
       this.lastDecisionError = null;
       this.lastUnmappedDebug = null;
       const isPolicyV2 = this.profileKind === 'policy-v2-api';
+      const isPolicyV3 = this.profileKind === 'policy-v3-api';
+      const kind = isPolicyV2 ? 'policy-v2' : (isPolicyV3 ? 'policy-v3' : 'cold-clear');
+      const debug = {};
+      if (isPolicyV3 && isV3CaptureEnabled()) debug.v3Capture = true;
+      if (isPolicyV3 && isV3DecisionCaptureEnabled()) debug.v3DecisionCapture = true;
       const response = await fetch('/api/ai/decide', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: isPolicyV2 ? 'policy-v2' : 'cold-clear', snapshot }),
+        body: JSON.stringify(Object.keys(debug).length ? { kind, snapshot, debug } : { kind, snapshot }),
       });
       const data = await response.json().catch(() => ({}));
       if (data?.dead) {
@@ -232,15 +332,75 @@ export class BotController {
 
       if (!mapped) {
         const unmappedDebug = buildUnmappedDebug(snapshot, data);
-        console.error(
-          '[Cold Clear] unmapped placement FULL',
-          JSON.stringify(unmappedDebug, null, 2)
-        );
+        const remoteLabel = isPolicyV3 ? 'Policy V3' : 'Cold Clear';
+        const reasonPrefix = isPolicyV3 ? 'policy_v3' : 'cold_clear';
+        if (isPolicyV3) {
+          const failurePayload = buildPolicyV3FailurePayload({
+            reason: 'policy_v3_mapping_mismatch',
+            profileKind: this.profileKind,
+            snapshot,
+            responseData: data,
+            mappedAction: null,
+          });
+          capturePolicyV3Failure(failurePayload);
+          if (!this.policyV3MappingErrorShown) {
+            console.error('[POLICY V3 MAPPING MISMATCH]', failurePayload);
+            this.policyV3MappingErrorShown = true;
+          }
+        }
+        if (!this.unmappedErrorShown) {
+          console.error(
+            `[${remoteLabel}] unmapped placement FULL`,
+            JSON.stringify(unmappedDebug, null, 2)
+          );
+          this.unmappedErrorShown = true;
+        } else if (isFullPolicyDebugEnabled()) {
+          console.debug(`[${remoteLabel}] unmapped placement suppressed duplicate`, {
+            expectedCells: data?.expectedCells,
+            candidateCount: unmappedDebug?.headtris?.candidateCount,
+          });
+        }
 
         this.failed = true;
-        this.lastDecisionError = 'cold_clear_unmapped_placement';
+        this.lastDecisionError = `${reasonPrefix}_unmapped_placement`;
         this.lastUnmappedDebug = unmappedDebug;
         return null;
+      }
+      if (isPolicyV3) {
+        if (Array.isArray(data.capture_reasons) && data.capture_reasons.length > 0) {
+          console.warn(`[V3 CAPTURE] ${data.capture_reasons.join(',')}`);
+        }
+        const cellsCheck = policyV3MappedCellsCheck(mapped, data);
+        if (!cellsCheck.ok) {
+          const failurePayload = buildPolicyV3FailurePayload({
+            reason: 'policy_v3_mapping_mismatch',
+            profileKind: this.profileKind,
+            snapshot,
+            responseData: data,
+            mappedAction: mapped,
+            mappedCells: cellsCheck.mappedCells,
+          });
+          capturePolicyV3Failure(failurePayload);
+          if (!this.policyV3MappingErrorShown) {
+            console.error('[POLICY V3 MAPPING MISMATCH]', failurePayload);
+            this.policyV3MappingErrorShown = true;
+          }
+          this.failed = true;
+          this.lastDecisionError = 'policy_v3_mapping_mismatch';
+          return null;
+        }
+        if (isV3PathCaptureEnabled() || (isV3CaptureEnabled() && Array.isArray(data.capture_reasons) && data.capture_reasons.length > 0)) {
+          capturePolicyV3Path(buildPolicyV3PathPayload(snapshot, data, mapped));
+        }
+        if (isV3DecisionCaptureEnabled() && data.decision_capture) {
+          this.v3DecisionTurn += 1;
+          const payload = {
+            ...data.decision_capture,
+            turn: data.decision_capture.turn ?? this.v3DecisionTurn,
+          };
+          capturePolicyV3Decision(payload);
+          console.debug('[V3 DECISION CAPTURE]', payload.turn, payload.piece, payload.selected_score);
+        }
       }
       return mapped;
     } finally {
@@ -326,8 +486,163 @@ function actionFromExpectedCells(snapshot, data) {
   const found = candidates.find(c =>
     normalizeCells(blocks(piece, c.x, c.y, c.rotation)) === expected
   ) || null;
-  return found ? { ...found, piece, expectedCells: data.expectedCells, source: 'cold-clear' } : null;
+  return found ? {
+    ...found,
+    piece,
+    expectedCells: data.expectedCells,
+    cells: data.cells,
+    source: data.source || 'cold-clear',
+    score: data.score,
+    candidate_index: data.candidate_index,
+    candidate_count: data.candidate_count,
+    grounded_candidate_count: data.grounded_candidate_count,
+    reachable_candidate_count: data.reachable_candidate_count,
+    candidate_source: data.candidate_source,
+    reachable_only: data.reachable_only,
+    reachable_verified: data.reachable_verified,
+    capture_reasons: data.capture_reasons,
+    reachable_path: Array.isArray(data.reachable_path) ? [...data.reachable_path] : [],
+    reachable_path_length: data.reachable_path_length,
+    reachable_path_last_state: data.reachable_path_last_state,
+    decision_capture: data.decision_capture,
+    responseData: data,
+  } : null;
 }
+
+function isPolicyV3ReachableVerified(action) {
+  return action?.reachable_verified === true
+    && action?.reachable_only === true
+    && action?.candidate_source === 'reachable';
+}
+
+function policyV3MappedCellsCheck(action, data) {
+  const piece = action?.piece;
+  const rotation = Number(action?.rotation ?? action?.rot ?? 0);
+  const x = Number(action?.x ?? 0);
+  const y = Number(action?.y ?? 0);
+  const mappedCells = piece ? blocks(piece, x, y, rotation) : [];
+  const normalizedExpected = normalizeCells(data?.expectedCells);
+  const normalizedMapped = normalizeCells(mappedCells);
+  return {
+    ok: !!normalizedExpected && normalizedExpected === normalizedMapped,
+    mappedCells,
+    normalizedExpected,
+    normalizedMapped,
+  };
+}
+
+function buildPolicyV3FailurePayload({
+  reason,
+  profileKind,
+  snapshot,
+  responseData = null,
+  mappedAction = null,
+  mappedCells = null,
+}) {
+  const piece = mappedAction?.piece || responseData?.piece || snapshot?.current?.piece || null;
+  const rotation = Number(mappedAction?.rotation ?? responseData?.rotation ?? 0);
+  const x = Number(mappedAction?.x ?? responseData?.x ?? 0);
+  const y = Number(mappedAction?.y ?? responseData?.y ?? 0);
+  const expectedCells = responseData?.expectedCells || mappedAction?.expectedCells || [];
+  const computedMappedCells = mappedCells || (piece ? blocks(piece, x, y, rotation) : []);
+  return {
+    created_at: new Date().toISOString(),
+    reason,
+    profileKind,
+    source: responseData?.source || mappedAction?.source || 'policy-v3',
+    snapshot,
+    responseData,
+    mappedAction,
+    expectedCells,
+    mappedCells: computedMappedCells,
+    normalizedExpected: normalizeCells(expectedCells),
+    normalizedMapped: normalizeCells(computedMappedCells),
+    candidate_count: responseData?.candidate_count ?? mappedAction?.candidate_count ?? null,
+    grounded_candidate_count: responseData?.grounded_candidate_count ?? mappedAction?.grounded_candidate_count ?? null,
+    reachable_candidate_count: responseData?.reachable_candidate_count ?? mappedAction?.reachable_candidate_count ?? null,
+    candidate_source: responseData?.candidate_source ?? mappedAction?.candidate_source ?? null,
+    reachable_only: responseData?.reachable_only ?? mappedAction?.reachable_only ?? null,
+    reachable_verified: responseData?.reachable_verified ?? mappedAction?.reachable_verified ?? null,
+    capture_reasons: responseData?.capture_reasons ?? mappedAction?.capture_reasons ?? [],
+    reachable_path: responseData?.reachable_path ?? mappedAction?.reachable_path ?? [],
+    reachable_path_length: responseData?.reachable_path_length ?? mappedAction?.reachable_path_length ?? null,
+    reachable_path_last_state: responseData?.reachable_path_last_state ?? mappedAction?.reachable_path_last_state ?? null,
+    decision_capture: responseData?.decision_capture ?? mappedAction?.decision_capture ?? null,
+    current: snapshot?.current || null,
+    current_piece: snapshot?.current?.piece || null,
+    hold: snapshot?.hold ?? null,
+    queue: Array.isArray(snapshot?.queue) ? [...snapshot.queue] : [],
+    board_text: boardToText(snapshot?.board),
+  };
+}
+
+function capturePolicyV3Failure(payload) {
+  if (typeof window !== 'undefined') {
+    window.lastPolicyV3Failure = payload;
+  }
+  pushPolicyDebugSummary(payload);
+  fetch('/api/debug/policy_failure', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
+}
+
+function buildPolicyV3PathPayload(snapshot, responseData, mappedAction) {
+  return {
+    created_at: new Date().toISOString(),
+    board_before: boardToText(snapshot?.board),
+    current_piece: snapshot?.current?.piece || null,
+    hold: snapshot?.hold ?? null,
+    next: Array.isArray(snapshot?.queue) ? snapshot.queue.slice(0, 5) : [],
+    selected: mappedAction ? {
+      hold: !!mappedAction.hold,
+      piece: mappedAction.piece,
+      rotation: Number(mappedAction.rotation ?? mappedAction.rot ?? 0),
+      x: Number(mappedAction.x ?? 0),
+      y: Number(mappedAction.y ?? 0),
+      cells: mappedAction.cells || mappedAction.expectedCells || [],
+    } : null,
+    expectedCells: responseData?.expectedCells || mappedAction?.expectedCells || [],
+    reachable_path: Array.isArray(responseData?.reachable_path) ? responseData.reachable_path : [],
+    reachable_path_length: responseData?.reachable_path_length ?? null,
+    reachable_path_last_state: responseData?.reachable_path_last_state ?? null,
+    candidate_count: responseData?.candidate_count ?? null,
+    reachable_candidate_count: responseData?.reachable_candidate_count ?? null,
+    score: responseData?.score ?? null,
+    capture_reasons: responseData?.capture_reasons || [],
+  };
+}
+
+function capturePolicyV3Path(payload) {
+  fetch('/api/debug/policy_v3_path', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
+}
+
+function capturePolicyV3Decision(payload) {
+  fetch('/api/debug/policy_v3_decision', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
+}
+
+function boardToText(board) {
+  if (typeof board === 'string') return board;
+  if (!Array.isArray(board)) return null;
+  return board.map(row => {
+    if (!Array.isArray(row)) return '';
+    return row.map(cell => {
+      if (cell === null || cell === false || cell === '' || cell === '.') return '.';
+      if (typeof cell === 'string') return cell[0] || '.';
+      return cell ? 'G' : '.';
+    }).join('');
+  }).join('/');
+}
+
 function buildUnmappedDebug(snapshot, data) {
   const expected = normalizeCells(data.expectedCells);
   const hold = !!data.hold;

@@ -24,6 +24,7 @@ import { effectsCanvas } from './effectsCanvas.js';
 import { ReplayRecorder } from './replayRecorder.js';
 import { SelfPlayRunner } from './selfPlayRunner.js';
 import { createMatchSeed, createSeededBagGenerator } from './random.js';
+import { AI_PROFILES } from './aiProfiles.js';
 
 const settings = new Settings();
 const requestedSeed = getRequestedSeed();
@@ -308,15 +309,15 @@ function createSelfPlayControls() {
   let runner = null;
   let lastOptions = null;
   let lastVisible = false;
-  const players = [
+  const defaultPlayers = [
     { id: 0, name: 'Cold Clear A', type: 'cold-clear' },
     { id: 1, name: 'Cold Clear B', type: 'cold-clear' },
   ];
 
   const makeRecorder = (matchMeta = null) => new ReplayRecorder({
     gameVersion: 'v56_7',
-    mode: 'coldclear-selfplay',
-    players,
+    mode: matchMeta?.mode || 'coldclear-selfplay',
+    players: matchMeta?.players || defaultPlayers,
     seed: matchMeta?.seed ?? null,
     bagSeed: matchMeta?.bagSeed ?? null,
     randomMode: matchMeta?.randomMode ?? null,
@@ -327,10 +328,16 @@ function createSelfPlayControls() {
       if (runner?.running || runner?.pendingStart) return runner;
       lastOptions = { ...options };
       lastVisible = false;
+      const smokePlayers = buildSelfPlayPlayers(options);
       runner = buildSelfPlayRunner({
-        games: [new Game('Cold Clear A'), new Game('Cold Clear B')],
+        games: [new Game(smokePlayers[0].name), new Game(smokePlayers[1].name)],
         recorderFactory: makeRecorder,
-        options,
+        options: {
+          ...options,
+          players: smokePlayers,
+          botKinds: smokePlayers.map(p => p.botKind),
+          replayMode: options.replayMode || 'policy-selfplay',
+        },
       });
       runner.start();
       return runner;
@@ -363,9 +370,14 @@ function createSelfPlayControls() {
         roundStartProgress: 0,
         startTime: performance.now(),
       });
-      player.name = 'Cold Clear A';
-      ai.name = 'Cold Clear B';
-      match.setSelectedProfile({ id: 'coldclear-selfplay', name: 'Cold Clear B', shortName: 'CC B' });
+      const smokePlayers = buildSelfPlayPlayers(options);
+      player.name = smokePlayers[0].name;
+      ai.name = smokePlayers[1].name;
+      match.setSelectedProfile({
+        id: smokePlayers[1].profile?.id || smokePlayers[1].botKind,
+        name: smokePlayers[1].name,
+        shortName: smokePlayers[1].shortName,
+      });
       $('loading-screen').classList.add('hidden');
       $('lobby-screen').classList.add('hidden');
       $('pause-overlay').classList.add('hidden');
@@ -378,6 +390,9 @@ function createSelfPlayControls() {
         recorderFactory: makeRecorder,
         options: {
           ...options,
+          players: smokePlayers,
+          botKinds: smokePlayers.map(p => p.botKind),
+          replayMode: options.replayMode || 'policy-visible-selfplay',
           restartDelayMs: 1650,
           onMatchEnd: (event) => handleVisibleSelfPlayEnd(event),
         },
@@ -390,7 +405,7 @@ function createSelfPlayControls() {
           runner.start();
         },
       });
-      log('Visible selfplay started: Cold Clear A vs Cold Clear B');
+      log(`Visible selfplay started: ${smokePlayers[0].name} vs ${smokePlayers[1].name}`);
       return runner;
     },
     continueNext() {
@@ -444,16 +459,43 @@ function handleVisibleSelfPlayEnd({ winner, recorder }) {
   }
 }
 
+function buildSelfPlayPlayers(options = {}) {
+  const botKinds = Array.isArray(options.botKinds) && options.botKinds.length
+    ? options.botKinds
+    : ['cold-clear-api', 'cold-clear-api'];
+  return botKinds.slice(0, 2).map((botKind, index) => {
+    const profile = findProfileByBotKind(botKind);
+    const name = profile?.name || (botKind === 'cold-clear-api' ? 'Cold Clear' : botKind);
+    return {
+      id: index,
+      name: `${name} ${index === 0 ? 'A' : 'B'}`,
+      shortName: profile?.shortName || profile?.portrait || name,
+      type: botKind.replace(/-api$/, ''),
+      botKind,
+      profile,
+    };
+  });
+}
+
+function findProfileByBotKind(botKind) {
+  return AI_PROFILES.find(profile => profile.botKind === botKind) || null;
+}
+
 function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
   const botA = new BotController();
   const botB = new BotController();
   const playerPps = Array.isArray(options.playerPps) ? options.playerPps : null;
+  if (playerPps) {
+    if (Number.isFinite(playerPps[0]) && playerPps[0] > 0) botA.pps = playerPps[0];
+    if (Number.isFinite(playerPps[1]) && playerPps[1] > 0) botB.pps = playerPps[1];
+  }
   const playerStepDelayMs = playerPps
     ? playerPps.map(pps => Number.isFinite(pps) && pps > 0 ? 1000 / pps : null)
     : (options.playerStepDelayMs ?? null);
   return new SelfPlayRunner({
     games,
     bots: [botA, botB],
+    botKinds: options.botKinds ?? null,
     recorderFactory,
     maxSteps: options.maxSteps ?? 1000,
     autoRestart: options.headless ? options.autoRestart !== false : (options.autoRestart !== false || settings.autoStart),
@@ -462,7 +504,12 @@ function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
     playerStepDelayMs,
     speedMultiplier: options.speedMultiplier ?? 1,
     restartDelayMs: options.restartDelayMs ?? 0,
-    prepareMatch: () => prepareSeededGames(games, selectMatchSeed({ seed: options.seed, workerIndex: options.workerIndex })),
+    saveMatches: options.saveMatches !== false,
+    prepareMatch: () => ({
+      ...prepareSeededGames(games, selectMatchSeed({ seed: options.seed, workerIndex: options.workerIndex })),
+      players: options.players ?? null,
+      mode: options.replayMode ?? null,
+    }),
     onMatchEnd: options.onMatchEnd ?? null,
     log: options.log ?? ((message, data) => {
       console.debug(`[SelfPlay] ${message}`, data || '');
@@ -473,38 +520,115 @@ function buildSelfPlayRunner({ games, recorderFactory, options = {} }) {
 
 function getAutoSelfPlayOptions() {
   const params = new URLSearchParams(window.location.search);
-  if (params.get('selfplay') !== '1') return null;
+  const p1 = params.get('p1') || params.get('p0');
+  const p2 = params.get('p2') || params.get('p1Bot');
+  const requestedBotKinds = [p1, p2].map(normalizeBotKind);
+  const hasBotQuery = requestedBotKinds.some(Boolean);
+  if (params.get('selfplay') !== '1' && !hasBotQuery) return null;
   const maxSteps = Number(params.get('maxSteps'));
   const stepDelayMs = Number(params.get('stepDelayMs'));
   const initialDelayMs = Number(params.get('initialDelayMs'));
   const p0DelayMs = Number(params.get('p0DelayMs'));
   const p1DelayMs = Number(params.get('p1DelayMs'));
-  const p0Pps = Number(params.get('p0Pps'));
-  const p1Pps = Number(params.get('p1Pps'));
   const speedMultiplier = Number(params.get('speedMultiplier'));
   const workers = Number(params.get('workers'));
   const seed = params.get('seed');
+  const saveMatches = resolveSaveMatches(params);
+  const debugAiMoves = params.get('debugAiMoves') === '1';
+  if (debugAiMoves) {
+    window.headtris = window.headtris || {};
+    window.headtris.debug = window.headtris.debug || {};
+    window.headtris.debug.aiMoves = true;
+  }
   const playerStepDelayMs = [
     Number.isFinite(p0DelayMs) && p0DelayMs >= 0 ? p0DelayMs : null,
     Number.isFinite(p1DelayMs) && p1DelayMs >= 0 ? p1DelayMs : null,
   ];
-  const playerPps = [
-    Number.isFinite(p0Pps) && p0Pps > 0 ? p0Pps : null,
-    Number.isFinite(p1Pps) && p1Pps > 0 ? p1Pps : null,
-  ];
+  const speed = resolveSelfPlaySpeed(params, {
+    visible: params.get('visible') === '1' || (hasBotQuery && params.get('visible') !== '0'),
+    hasBotQuery,
+    settings,
+  });
+  if (speed.playerPps) {
+    console.info('[SELFPLAY SPEED]', {
+      p1Pps: speed.playerPps[0],
+      p2Pps: speed.playerPps[1],
+      source: speed.source,
+    });
+  }
   return {
-    visible: params.get('visible') === '1',
+    visible: params.get('visible') === '1' || (hasBotQuery && params.get('visible') !== '0'),
     headless: params.get('visible') === '0',
     maxSteps: Number.isFinite(maxSteps) && maxSteps > 0 ? maxSteps : 1000,
-    stepDelayMs: Number.isFinite(stepDelayMs) && stepDelayMs >= 0 ? stepDelayMs : 0,
+    stepDelayMs: 0,
     initialDelayMs: Number.isFinite(initialDelayMs) && initialDelayMs >= 0 ? initialDelayMs : 0,
     playerStepDelayMs: playerStepDelayMs.some(value => value !== null) ? playerStepDelayMs : null,
-    playerPps: playerPps.some(value => value !== null) ? playerPps : null,
+    playerPps: speed.playerPps,
     autoRestart: params.get('autoRestart') !== '0',
     speedMultiplier: Number.isFinite(speedMultiplier) && speedMultiplier > 0 ? Math.max(1, Math.min(1000, Math.floor(speedMultiplier))) : 1,
     workers: Number.isFinite(workers) && workers > 0 ? Math.max(1, Math.min(32, Math.floor(workers))) : 1,
     seed: seed && seed.trim() ? seed.trim() : null,
+    saveMatches,
+    botKinds: [
+      requestedBotKinds[0] || 'cold-clear-api',
+      requestedBotKinds[1] || 'cold-clear-api',
+    ],
+    replayMode: hasBotQuery ? 'policy-visible-smoke' : 'coldclear-selfplay',
   };
+}
+
+function resolveSelfPlaySpeed(params, { visible, hasBotQuery, settings }) {
+  const pps = parsePositiveNumber(params.get('pps'));
+  const p1Pps = parsePositiveNumber(params.get('p1Pps') ?? params.get('p0Pps'));
+  const p2Pps = parsePositiveNumber(params.get('p2Pps'));
+  const stepDelayMs = parsePositiveNumber(params.get('stepDelayMs'));
+  const defaultPps = visible || hasBotQuery ? 2 : Number(settings?.aiPps);
+
+  let source = 'settings/default';
+  let basePps = Number.isFinite(defaultPps) && defaultPps > 0 ? defaultPps : 1.5;
+  if (stepDelayMs !== null) {
+    basePps = 1000 / stepDelayMs;
+    source = 'stepDelayMs';
+  }
+  if (pps !== null) {
+    basePps = pps;
+    source = 'pps';
+  }
+
+  const resolved = [
+    p1Pps !== null ? p1Pps : basePps,
+    p2Pps !== null ? p2Pps : basePps,
+  ];
+  if (p1Pps !== null || p2Pps !== null) source = 'p1Pps/p2Pps';
+  return {
+    playerPps: resolved,
+    source,
+  };
+}
+
+function parsePositiveNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function normalizeBotKind(value) {
+  const raw = value && value.trim() ? value.trim() : null;
+  if (!raw) return null;
+  if (AI_PROFILES.some(profile => profile.botKind === raw)) return raw;
+  const profile = AI_PROFILES.find(item => item.id === raw);
+  return profile?.botKind || null;
+}
+
+function resolveSaveMatches(params) {
+  const values = [
+    params.get('saveMatches'),
+    params.get('saveDataset'),
+    params.get('saveReplay'),
+  ].filter(value => value !== null);
+  if (!values.length) return true;
+  const last = String(values[values.length - 1]).trim().toLowerCase();
+  return !['0', 'false', 'no', 'off'].includes(last);
 }
 
 function startAutoSelfPlay(options) {
@@ -520,6 +644,9 @@ function startAutoSelfPlay(options) {
     autoRestart: options.autoRestart,
     speedMultiplier: options.speedMultiplier,
     seed: options.seed,
+    saveMatches: options.saveMatches,
+    botKinds: options.botKinds,
+    replayMode: options.replayMode,
   });
 }
 

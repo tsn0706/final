@@ -22,6 +22,7 @@ from tools.train_policy_v3 import (
     DEFAULT_REPORTS_DIR,
     MemmapPolicyV3Dataset,
     count_parameters,
+    deterministic_split_indices,
     evaluate_loader,
     inference_time_ms,
 )
@@ -37,7 +38,14 @@ def model_size_mb(path: Path) -> float | None:
     return round(path.stat().st_size / (1024 * 1024), 6)
 
 
-def limited_dataset(dataset: MemmapPolicyV3Dataset, max_samples: int):
+def split_dataset(dataset: MemmapPolicyV3Dataset, split: str, seed: int):
+    if split == "all":
+        return dataset
+    splits = deterministic_split_indices(len(dataset), seed=seed)
+    return Subset(dataset, splits[split])
+
+
+def limited_dataset(dataset, max_samples: int):
     if max_samples and max_samples > 0:
         return Subset(dataset, list(range(min(max_samples, len(dataset)))))
     return dataset
@@ -56,9 +64,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Benchmark Headtris Policy V3 placement scoring checkpoint.")
     parser.add_argument("--cache", default=str(DEFAULT_CACHE))
     parser.add_argument("--model", default=str(DEFAULT_MODEL))
+    parser.add_argument("--split", choices=["val", "test", "all"], default="test")
     parser.add_argument("--max-samples", type=int, default=5000)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--num-workers", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=1337)
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -69,7 +79,8 @@ def main() -> int:
     device = torch.device(args.device)
 
     dataset = MemmapPolicyV3Dataset(args.cache)
-    subset = limited_dataset(dataset, args.max_samples)
+    split_subset = split_dataset(dataset, args.split, seed=args.seed)
+    subset = limited_dataset(split_subset, args.max_samples)
     loader = DataLoader(subset, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers, pin_memory=device.type == "cuda")
     model, checkpoint = load_model(args.model, dataset, device)
     criterion = nn.CrossEntropyLoss()
@@ -89,6 +100,7 @@ def main() -> int:
         "cache": str(Path(args.cache)),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "device": str(device),
+        "split": args.split,
         "samples": samples,
         "loss": metrics["loss"],
         "top1_acc": metrics["top1_acc"],

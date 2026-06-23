@@ -1,53 +1,81 @@
 from __future__ import annotations
 
-import socket
-import threading
-import webbrowser
 import os
-
-from app import app, socketio
-
-
-HOST = "127.0.0.1"
-PREFERRED_PORTS = (5000, 5001)
+import subprocess
+import sys
+from pathlib import Path
 
 
-def port_available(host: str, port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.25)
-        return sock.connect_ex((host, port)) != 0
+REQUIRED_PATHS = (
+    Path(".venv") / "Scripts" / "python.exe",
+    Path("app.py"),
+    Path("frontend"),
+    Path("backend"),
+    Path("tools"),
+    Path("models") / "policy_v3_full_e20.pt",
+)
 
 
-def choose_port() -> int | None:
-    for port in PREFERRED_PORTS:
-        if port_available(HOST, port):
-            return port
-    return None
+def is_frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
 
 
-def open_browser(port: int) -> None:
-    webbrowser.open(f"http://{HOST}:{port}")
+def executable_dir() -> Path:
+    if is_frozen():
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def has_project_files(root: Path) -> bool:
+    return all((root / path).exists() for path in REQUIRED_PATHS)
+
+
+def project_root() -> Path:
+    root = executable_dir()
+    if has_project_files(root):
+        return root
+
+    # PyInstaller leaves the onefile artifact in dist by default. This keeps the
+    # build smoke path usable while production launchers should live at project root.
+    if root.name.lower() == "dist" and has_project_files(root.parent):
+        return root.parent
+
+    return root
+
+
+def missing_paths(root: Path) -> list[Path]:
+    return [path for path in REQUIRED_PATHS if not (root / path).exists()]
+
+
+def print_missing_requirements(root: Path, missing: list[Path]) -> None:
+    print("Headtris launcher cannot start because required files are missing.")
+    print("")
+    print(f"Project root checked: {root}")
+    print("")
+    print("Missing:")
+    for path in missing:
+        print(f"  - {path}")
+    print("")
+    print("This launcher exe is not standalone. Keep it next to the Headtris")
+    print("project files, including .venv, frontend, backend, tools, and models.")
 
 
 def main() -> int:
-    port = choose_port()
-    if port is None:
-        print("Ports 5000 and 5001 are already in use. Close the other server and try again.")
+    root = project_root()
+    missing = missing_paths(root)
+    if missing:
+        print_missing_requirements(root, missing)
         input("Press Enter to exit...")
         return 1
 
-    url = f"http://{HOST}:{port}"
-    if port != 5000:
-        print("Port 5000 is in use; using 5001 instead.")
-    print(f"Open: {url}")
-    if os.getenv("HEADTRIS_NO_BROWSER") != "1":
-        threading.Timer(1.0, open_browser, args=(port,)).start()
+    python_exe = root / ".venv" / "Scripts" / "python.exe"
+    app_py = root / "app.py"
+    env = os.environ.copy()
+    env.setdefault("PYTHONUTF8", "1")
 
-    if socketio:
-        socketio.run(app, host=HOST, port=port, debug=False, allow_unsafe_werkzeug=True)
-    else:
-        app.run(host=HOST, port=port, debug=False)
-    return 0
+    print(f"Headtris project root: {root}")
+    print(f"Starting: {python_exe} {app_py.name}")
+    return subprocess.call([str(python_exe), str(app_py)], cwd=str(root), env=env)
 
 
 if __name__ == "__main__":

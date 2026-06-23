@@ -44,6 +44,8 @@ export class SelfPlayRunner {
     prepareMatch = null,
     onMatchEnd = null,
     log = defaultLog,
+    botKinds = null,
+    saveMatches = true,
   } = {}) {
     this.games = games || [];
     this.bots = bots || [];
@@ -59,6 +61,8 @@ export class SelfPlayRunner {
     this.prepareMatch = prepareMatch;
     this.onMatchEnd = onMatchEnd;
     this.log = log;
+    this.botKinds = Array.isArray(botKinds) ? botKinds : null;
+    this.saveMatches = saveMatches !== false;
     this.state = 'idle';
     this.running = false;
     this.saving = false;
@@ -68,6 +72,8 @@ export class SelfPlayRunner {
     this.timer = null;
     this.restartTimer = null;
     this.lastSaveResult = null;
+    this.virtualTimeMs = 0;
+    this.playerNextStepAt = [0, 0];
   }
 
   setState(next) {
@@ -102,9 +108,9 @@ export class SelfPlayRunner {
     this.restartTimer = null;
     const matchMeta = this.prepareMatch?.({ games: this.games }) || null;
     for (const game of this.games) game.reset();
-    for (const bot of this.bots) {
+    for (const [index, bot] of this.bots.entries()) {
       bot.enabled = true;
-      bot.profileKind = 'cold-clear-api';
+      bot.profileKind = this.botKinds?.[index] || bot.profileKind || 'cold-clear-api';
       bot.acc = 0;
       bot.pendingRemote = false;
       bot.remoteErrorShown = false;
@@ -117,6 +123,8 @@ export class SelfPlayRunner {
     this.stepIndex = 0;
     this.frame = 0;
     this.turn = 0;
+    this.virtualTimeMs = 0;
+    this.playerNextStepAt = [0, 0];
     this.saving = false;
     this.running = true;
     this.setState('running');
@@ -132,12 +140,7 @@ export class SelfPlayRunner {
 
   scheduleNext() {
     if (this.state !== 'running' || !this.running || this.saving) return;
-    const playerDelay = this.playerStepDelayMs
-      ? this.playerStepDelayMs[this.turn % 2]
-      : null;
-    const delay = this.stepIndex === 0
-      ? this.initialDelayMs
-      : (Number.isFinite(playerDelay) ? playerDelay : this.stepDelayMs);
+    const delay = this.nextScheduleDelay();
     this.timer = setTimeout(() => {
       this.timer = null;
       this.runStepBatch().catch(err => {
@@ -145,6 +148,35 @@ export class SelfPlayRunner {
         this.stop();
       });
     }, delay);
+  }
+
+  nextScheduleDelay() {
+    if (this.stepIndex === 0) return this.initialDelayMs;
+    if (!this.playerStepDelayMs) return this.stepDelayMs;
+
+    const nextAt = Math.min(...this.playerNextStepAt);
+    return Math.max(0, nextAt - this.virtualTimeMs);
+  }
+
+  selectStepPlayer() {
+    if (!this.playerStepDelayMs) return this.turn % 2;
+
+    const active = [0, 1].filter(index => !this.games[index]?.dead);
+    if (!active.length) return this.turn % 2;
+    let bestTime = Math.min(...active.map(index => this.playerNextStepAt[index]));
+    const tied = active.filter(index => this.playerNextStepAt[index] === bestTime);
+    const preferred = this.turn % 2;
+    const player = tied.includes(preferred) ? preferred : tied[0];
+    this.virtualTimeMs = Math.max(this.virtualTimeMs, this.playerNextStepAt[player]);
+    return player;
+  }
+
+  advancePlayerSchedule(player) {
+    if (!this.playerStepDelayMs) return;
+    const interval = this.playerStepDelayMs[player];
+    const fallback = this.stepDelayMs > 0 ? this.stepDelayMs : 1000;
+    const nextInterval = Number.isFinite(interval) && interval > 0 ? interval : fallback;
+    this.playerNextStepAt[player] = this.virtualTimeMs + Math.max(0, nextInterval);
   }
 
   async runStepBatch() {
@@ -164,7 +196,7 @@ export class SelfPlayRunner {
       return;
     }
 
-    const player = this.turn % 2;
+    const player = this.selectStepPlayer();
     const opponent = player === 0 ? 1 : 0;
     const self = this.games[player];
     const other = this.games[opponent];
@@ -266,6 +298,7 @@ export class SelfPlayRunner {
     this.stepIndex += 1;
     this.frame += 1;
     this.turn += 1;
+    this.advancePlayerSchedule(player);
 
     const winner = normalizeWinner(this.games);
     if (winner !== null || this.stepIndex >= this.maxSteps) {
@@ -286,14 +319,21 @@ export class SelfPlayRunner {
     this.recorder.finish({ winner });
     let saveResult = null;
     let saveError = null;
-    try {
-      saveResult = await this.recorder.save();
+    if (this.saveMatches) {
+      try {
+        saveResult = await this.recorder.save();
+        this.lastSaveResult = saveResult;
+        this.log(`match saved: ${this.recorder.id}`, saveResult);
+      } catch (err) {
+        saveError = err;
+        this.log('save failed', err);
+      } finally {
+        this.saving = false;
+      }
+    } else {
+      saveResult = { ok: true, skipped: true, reason: 'save_disabled', id: this.recorder.id };
       this.lastSaveResult = saveResult;
-      this.log(`match saved: ${this.recorder.id}`, saveResult);
-    } catch (err) {
-      saveError = err;
-      this.log('save failed', err);
-    } finally {
+      this.log(`match save skipped: ${this.recorder.id}`, saveResult);
       this.saving = false;
     }
     this.onMatchEnd?.({

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -12,13 +13,24 @@ IDENTITY_FIELDS = [
     "dataset",
     "samples",
     "date",
+    "experiment_name",
+    "split",
+    "report_type",
 ]
 
-OFFLINE_FIELDS = [
+LOSS_FIELDS = [
     "loss",
+    "train_loss",
+    "val_loss",
+    "policy_loss",
+    "value_loss",
+]
+
+ACCURACY_FIELDS = [
     "top1_acc",
     "top3_acc",
     "top5_acc",
+    "top10_acc",
     "hold_acc",
     "rotation_acc",
     "x_acc",
@@ -29,10 +41,22 @@ OFFLINE_FIELDS = [
 ACTION_SPACE_FIELDS = [
     "total_action_space",
     "avg_legal_placements",
+    "min_legal_placements",
+    "max_legal_placements",
     "action_efficiency",
     "invalid_action_space_rate",
     "illegal_action_rate",
     "teacher_label_missing_rate",
+]
+
+CANDIDATE_DISTRIBUTION_FIELDS = [
+    "p50",
+    "p90",
+    "p95",
+    "p99",
+    "count_over_80",
+    "count_over_96",
+    "count_over_128",
 ]
 
 PERFORMANCE_FIELDS = [
@@ -41,7 +65,79 @@ PERFORMANCE_FIELDS = [
     "parameters_count",
 ]
 
-POLICY_REPORT_FIELDS = IDENTITY_FIELDS + OFFLINE_FIELDS + ACTION_SPACE_FIELDS + PERFORMANCE_FIELDS
+LIVE_GAMEPLAY_FIELDS = [
+    "games",
+    "win_rate",
+    "avg_pieces",
+    "top_out_rate",
+    "avg_attack",
+    "avg_apm",
+    "avg_combo",
+    "avg_b2b",
+]
+
+SEARCH_BASELINE_FIELDS = [
+    "avg_decision_ms",
+    "nodes",
+    "depth",
+    "placement_match_rate",
+]
+
+POLICY_REPORT_FIELDS = (
+    IDENTITY_FIELDS
+    + LOSS_FIELDS
+    + ACCURACY_FIELDS
+    + ACTION_SPACE_FIELDS
+    + CANDIDATE_DISTRIBUTION_FIELDS
+    + PERFORMANCE_FIELDS
+    + LIVE_GAMEPLAY_FIELDS
+    + SEARCH_BASELINE_FIELDS
+)
+
+
+ALIASES = {
+    "checkpoint": ["checkpoint", "model"],
+    "dataset": ["data", "cache", "dataset"],
+    "samples": ["samples", "sampled_rows", "total_decisions", "num_samples", "dataset_steps_count"],
+    "date": ["created_at", "date", "timestamp"],
+    "experiment_name": ["experiment_name", "run_name", "run_id", "name"],
+    "report_type": ["report_type"],
+    "loss": ["loss", "val_loss", "eval_loss"],
+    "top1_acc": ["top1_acc", "placement_acc", "placement_accuracy"],
+    "top3_acc": ["top3_acc"],
+    "top5_acc": ["top5_acc"],
+    "top10_acc": ["top10_acc"],
+    "hold_acc": ["hold_acc", "hold_accuracy"],
+    "rotation_acc": ["rotation_acc", "rotation_accuracy"],
+    "x_acc": ["x_acc", "x_accuracy"],
+    "joint_acc": ["joint_acc", "joint_accuracy", "placement_accuracy"],
+    "placement_acc": ["placement_acc", "placement_accuracy", "top1_acc"],
+    "total_action_space": ["total_action_space", "v2_total_action_space"],
+    "action_efficiency": ["action_efficiency", "avg_action_efficiency"],
+    "invalid_action_space_rate": ["invalid_action_space_rate", "avg_invalid_action_space_rate"],
+    "inference_time_ms": ["inference_time_ms", "inference_time_ms_per_decision"],
+    "avg_decision_ms": ["avg_decision_ms", "decision_time_ms", "inference_time_ms_per_decision"],
+}
+
+
+NESTED_KEYS = [
+    "metrics",
+    "final_metrics",
+    "final",
+    "val_metrics",
+    "eval_metrics",
+    "best",
+    "summary",
+    "config",
+    "args",
+    "offline",
+    "action_space",
+    "candidate_distribution",
+    "performance",
+    "live_gameplay",
+    "search",
+    "search_baseline",
+]
 
 
 def load_json(path: str | Path) -> dict[str, Any]:
@@ -52,28 +148,52 @@ def empty_policy_report() -> dict[str, Any]:
     return {field: None for field in POLICY_REPORT_FIELDS}
 
 
-def first_present(data: dict[str, Any], *keys: str):
+def meaningful(value: Any) -> bool:
+    return value is not None and value != ""
+
+
+def scalar_or_none(value: Any):
+    if isinstance(value, (dict, list, tuple)):
+        return None
+    return value if meaningful(value) else None
+
+
+def flatten_report(data: dict[str, Any]) -> dict[str, Any]:
+    flat: dict[str, Any] = {}
+
+    def visit(prefix: str, value: Any) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                child_prefix = f"{prefix}.{key}" if prefix else str(key)
+                visit(child_prefix, child)
+        elif prefix:
+            flat[prefix] = value
+
+    visit("", data)
+    return flat
+
+
+def first_flat(flat: dict[str, Any], *keys: str):
     for key in keys:
-        if key in data and data[key] is not None:
-            return data[key]
+        value = scalar_or_none(flat.get(key))
+        if value is not None:
+            return value
+    for parent in NESTED_KEYS:
+        for key in keys:
+            value = scalar_or_none(flat.get(f"{parent}.{key}"))
+            if value is not None:
+                return value
     return None
 
 
-def nested(data: dict[str, Any], *keys: str):
-    current: Any = data
-    for key in keys:
-        if not isinstance(current, dict) or key not in current:
-            return None
-        current = current[key]
-    return current
-
-
-def infer_policy_name(path: Path, data: dict[str, Any]) -> str | None:
+def infer_policy_name(path: Path, data: dict[str, Any], flat: dict[str, Any]) -> str | None:
     for key in ("policy_name", "policy", "policy_version"):
-        value = data.get(key)
+        value = first_flat(flat, key)
         if value:
             return str(value)
     name = path.stem.lower()
+    if "policy_v4" in name:
+        return "policy_v4"
     if "policy_v3" in name:
         return "policy_v3"
     if "policy_v2" in name:
@@ -83,11 +203,13 @@ def infer_policy_name(path: Path, data: dict[str, Any]) -> str | None:
     return path.stem
 
 
-def infer_policy_version(path: Path, data: dict[str, Any]) -> str | None:
-    value = data.get("policy_version") or nested(data, "cache_meta", "policy_version")
+def infer_policy_version(path: Path, flat: dict[str, Any]) -> str | None:
+    value = first_flat(flat, "policy_version", "cache_meta.policy_version")
     if value:
         return str(value)
     name = path.stem.lower()
+    if "policy_v4" in name:
+        return "policy_v4"
     if "policy_v3" in name:
         return "policy_v3"
     if "policy_v2" in name:
@@ -95,49 +217,77 @@ def infer_policy_version(path: Path, data: dict[str, Any]) -> str | None:
     return None
 
 
+def field_value(field: str, flat: dict[str, Any]):
+    keys = ALIASES.get(field, [field])
+    return first_flat(flat, *keys)
+
+
 def normalize_policy_report(path: str | Path, data: dict[str, Any] | None = None) -> dict[str, Any]:
     path = Path(path)
     if data is None:
         data = load_json(path)
+    flat = flatten_report(data)
     row = empty_policy_report()
 
-    metrics = data.get("metrics") if isinstance(data.get("metrics"), dict) else {}
-    split = data.get("split") if isinstance(data.get("split"), dict) else {}
-    dataset_info = data.get("dataset") if isinstance(data.get("dataset"), dict) else {}
+    row["policy_name"] = infer_policy_name(path, data, flat)
+    row["policy_version"] = infer_policy_version(path, flat)
 
-    row["policy_name"] = infer_policy_name(path, data)
-    row["policy_version"] = infer_policy_version(path, data)
-    row["checkpoint"] = first_present(data, "checkpoint", "model")
-    row["dataset"] = first_present(data, "data", "cache")
-    if row["dataset"] is None and not isinstance(data.get("dataset"), dict):
-        row["dataset"] = data.get("dataset")
-    row["samples"] = first_present(data, "samples", "sampled_rows", "total_decisions")
+    for field in POLICY_REPORT_FIELDS:
+        if row.get(field) is not None:
+            continue
+        row[field] = field_value(field, flat)
+
+    dataset_value = row.get("dataset")
+    if isinstance(dataset_value, dict):
+        row["dataset"] = None
     if row["samples"] is None:
-        row["samples"] = split.get("test_samples") or dataset_info.get("total")
-    row["date"] = first_present(data, "created_at", "date")
-
-    row["loss"] = first_present(data, "loss") or metrics.get("val_loss") or metrics.get("loss")
-    row["top1_acc"] = first_present(data, "top1_acc") or metrics.get("top1_acc")
-    row["top3_acc"] = first_present(data, "top3_acc") or metrics.get("top3_acc")
-    row["top5_acc"] = first_present(data, "top5_acc") or metrics.get("top5_acc")
-    row["hold_acc"] = first_present(data, "hold_acc", "hold_accuracy") or metrics.get("hold_acc")
-    row["rotation_acc"] = first_present(data, "rotation_acc", "rotation_accuracy") or metrics.get("rotation_acc")
-    row["x_acc"] = first_present(data, "x_acc", "x_accuracy") or metrics.get("x_acc")
-    row["joint_acc"] = first_present(data, "joint_acc", "placement_accuracy") or metrics.get("joint_acc")
-    row["placement_acc"] = first_present(data, "placement_acc", "placement_accuracy") or row["top1_acc"]
-
-    row["total_action_space"] = first_present(data, "total_action_space", "v2_total_action_space")
-    row["avg_legal_placements"] = first_present(data, "avg_legal_placements", "avg_candidate_count")
-    row["action_efficiency"] = first_present(data, "action_efficiency", "avg_action_efficiency")
-    row["invalid_action_space_rate"] = first_present(data, "invalid_action_space_rate", "avg_invalid_action_space_rate")
-    row["illegal_action_rate"] = first_present(data, "illegal_action_rate")
-    row["teacher_label_missing_rate"] = first_present(data, "teacher_label_missing_rate")
-
-    row["inference_time_ms"] = first_present(data, "inference_time_ms", "inference_time_ms_per_decision") or metrics.get("inference_time_ms")
-    row["model_size_mb"] = first_present(data, "model_size_mb") or metrics.get("model_size_mb")
-    row["parameters_count"] = first_present(data, "parameters_count") or metrics.get("parameters_count")
+        row["samples"] = first_flat(flat, "split.test_samples", "dataset.total", "cache_meta.num_samples")
+    if row["placement_acc"] is None:
+        row["placement_acc"] = row.get("top1_acc") or row.get("joint_acc")
+    if row["loss"] is None:
+        row["loss"] = row.get("val_loss") or row.get("train_loss")
 
     return row
+
+
+def load_policy_run_report(run_dir: str | Path) -> dict[str, Any] | None:
+    run_dir = Path(run_dir)
+    summary_path = run_dir / "summary.json"
+    if not summary_path.exists():
+        return None
+    data = load_json(summary_path)
+    config_path = run_dir / "config.json"
+    if config_path.exists():
+        try:
+            data["config"] = load_json(config_path)
+        except json.JSONDecodeError:
+            data["config"] = {}
+    data.setdefault("experiment_name", run_dir.name)
+    data.setdefault("run_id", run_dir.name)
+    lower_name = run_dir.name.lower()
+    if not data.get("policy_name"):
+        if "policy_v2" in lower_name:
+            data["policy_name"] = "policy_v2"
+        elif "policy_v3" in lower_name:
+            data["policy_name"] = "policy_v3"
+    if not data.get("policy_version"):
+        data["policy_version"] = data.get("policy_name")
+    data.setdefault("date", datetime.fromtimestamp(run_dir.stat().st_mtime, tz=timezone.utc).isoformat())
+    if not data.get("checkpoint"):
+        best_checkpoint = run_dir / "checkpoints" / "best.pt"
+        last_checkpoint = run_dir / "checkpoints" / "last.pt"
+        if best_checkpoint.exists():
+            data["checkpoint"] = str(best_checkpoint)
+        elif last_checkpoint.exists():
+            data["checkpoint"] = str(last_checkpoint)
+    return data
+
+
+def normalize_policy_run(run_dir: str | Path) -> dict[str, Any] | None:
+    data = load_policy_run_report(run_dir)
+    if data is None:
+        return None
+    return normalize_policy_report(Path(run_dir) / "summary.json", data)
 
 
 def csv_value(value: Any) -> str:

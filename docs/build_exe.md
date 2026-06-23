@@ -1,20 +1,46 @@
-# Windows EXE Packaging
+# Windows Launcher EXE
 
-Headtris can be packaged as a Windows executable with PyInstaller. The EXE starts the local Flask server and opens the browser at `http://127.0.0.1:5000`.
+Headtris uses a lightweight launcher exe for local Windows builds.
+
+This is not a standalone application bundle. The exe only starts the existing
+project runtime:
+
+```bat
+.\.venv\Scripts\python.exe app.py
+```
+
+Torch, CUDA, Policy V3, and the model checkpoint stay outside the exe.
+
+## Required Files Next To The Launcher
+
+Run the launcher from the Headtris project root, or keep these files next to the
+launcher:
+
+```text
+.venv\Scripts\python.exe
+app.py
+frontend\
+backend\
+tools\
+models\policy_v3_full_e20.pt
+```
+
+The launcher checks these paths before starting Flask. If any required path is
+missing, it prints a clear error and exits.
 
 ## Build
 
-Install runtime dependencies first:
-
-```bat
-pip install -r requirements-headtris.txt
-pip install -r requirements-dev.txt
-```
-
-Then build:
+The build script uses the AI worktree virtual environment directly. It does not
+use `python` from `PATH`, and it does not install packages.
 
 ```bat
 build\build_exe.bat
+```
+
+The build script runs:
+
+```bat
+C:\Users\simon\Desktop\Headtris\AI\.venv\Scripts\python.exe -m PyInstaller ...
 ```
 
 The output is:
@@ -23,44 +49,58 @@ The output is:
 dist\Headtris.exe
 ```
 
-## Runtime Behavior
+For normal use, place `Headtris.exe` in the project root so the external
+`.venv`, `app.py`, `frontend`, `backend`, `tools`, and `models` paths are found.
+The `dist\Headtris.exe` artifact can also be used for build smoke testing from
+this repo checkout.
 
-Double-click `Headtris.exe`.
+## What Is Packaged
 
-The launcher:
+The exe packages only the launcher code.
 
-- starts the Flask app on `127.0.0.1:5000`
-- opens the default browser automatically
-- uses `127.0.0.1:5001` if port `5000` is already occupied
-- prints a message and exits if both `5000` and `5001` are occupied
+It does not package:
 
-## Packaged Files
-
-The build includes:
-
-- `frontend/pages/game/index.html`
-- `frontend/js/`
-- `frontend/css/`
-- `frontend/assets/`
-- `templates/` if present
-- `backend/cold_clear/cold_clear.dll`
-
-The build does not include training or generated data folders:
-
+- `torch`
+- `numpy`
+- `pandas`
+- `matplotlib`
+- `frontend/`
+- `backend/`
+- `tools/`
+- `models/`
 - `dataset/`
+- `dataset_cache/`
 - `replays/`
 - `runs/`
-- `models/`
-- `reports/`
+- `logs/`
 
-At runtime, new `replays/`, `dataset/`, and `logs/cold_clear_debug.log` files are written next to `Headtris.exe`.
+Policy V3 works because the launcher starts the external `.venv` Python, which
+loads the normal project files and `models\policy_v3_full_e20.pt`.
 
-## Development Mode
+## Run
 
-Development mode is unchanged:
+From the project root:
 
 ```bat
-python app.py
+Headtris.exe
 ```
 
-This still serves the project from the repository folder and uses the normal development paths.
+Or in development mode:
+
+```bat
+.\.venv\Scripts\python.exe app.py
+```
+
+The Flask app then serves the frontend at:
+
+```text
+http://127.0.0.1:5000
+```
+
+## Notes
+
+- Do not delete `.venv` if you want the launcher exe to run Policy V3.
+- Do not move `models\policy_v3_full_e20.pt` unless the backend model path is
+  updated too.
+- This launcher avoids PyInstaller CUDA/Torch packaging issues by keeping the AI
+  runtime external.

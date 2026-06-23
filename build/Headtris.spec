@@ -1,16 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_submodules
-
-hiddenimports = ['engineio.async_drivers.threading']
-hiddenimports += collect_submodules('flask_socketio')
 
 
 a = Analysis(
     ['..\\launcher.py'],
     pathex=[],
-    binaries=[('C:\\Users\\simon\\OneDrive\\Desktop\\Headtris\\backend\\cold_clear\\cold_clear.dll', 'backend\\cold_clear')],
-    datas=[('C:\\Users\\simon\\OneDrive\\Desktop\\Headtris\\frontend', 'frontend')],
-    hiddenimports=hiddenimports,
+    binaries=[],
+    datas=[],
+    hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

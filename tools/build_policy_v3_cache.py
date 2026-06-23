@@ -61,7 +61,13 @@ from tools.policy_v2_features import (
     iter_steps,
 )
 from tools.policy_v3_features import PLACEMENT_FEATURE_DIM, build_placement_features
-from tools.policy_v3_placements import enumerate_grounded_placements, match_expected_cells
+from tools.policy_v3_placements import (
+    candidate_spawn_info,
+    enumerate_grounded_placements,
+    match_expected_cells,
+    normalize_cells,
+    reachable_grounded_placements,
+)
 
 
 CACHE_FORMAT_VERSION = 1
@@ -70,12 +76,19 @@ FEATURE_VERSION = "policy_v3_0"
 BOARD_FEATURE_SOURCE = "policy_v2_compatible"
 
 
-def cache_meta(args, num_samples: int, num_shards: int, stats: dict[str, int], build_seconds: float) -> dict[str, Any]:
+def cache_meta(args, num_samples: int, num_shards: int, stats: dict[str, Any], build_seconds: float) -> dict[str, Any]:
+    candidate_source = "reachable" if args.reachable_only else "grounded"
+    avg_reachable_candidates = None
+    if args.reachable_only and stats["candidate_count_rows"] > 0:
+        avg_reachable_candidates = stats["candidate_count_total"] / stats["candidate_count_rows"]
+
     return {
         "policy_version": POLICY_VERSION,
         "cache_format_version": CACHE_FORMAT_VERSION,
         "feature_version": FEATURE_VERSION,
         "board_feature_source": BOARD_FEATURE_SOURCE,
+        "candidate_source": candidate_source,
+        "reachable_only": bool(args.reachable_only),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "source_data": str(args.data),
         "board_shape": [BOARD_CHANNELS, BOARD_HEIGHT, BOARD_WIDTH],
@@ -90,8 +103,13 @@ def cache_meta(args, num_samples: int, num_shards: int, stats: dict[str, int], b
         "shard_size": int(args.shard_size),
         "source_rows_seen": stats["source_rows_seen"],
         "source_rows_skipped": stats["source_rows_skipped"],
+        "teacher_spawn_death_count": stats["teacher_spawn_death_count"],
         "teacher_label_missing_count": stats["teacher_label_missing_count"],
+        "teacher_missing": stats["teacher_label_missing_count"],
         "too_many_placements_count": stats["too_many_placements_count"],
+        "avg_reachable_candidates": (
+            round(avg_reachable_candidates, 4) if avg_reachable_candidates is not None else None
+        ),
         "build_seconds": round(build_seconds, 4),
         "leakage_guard": {
             "expectedCells_used_as_input": False,
@@ -187,7 +205,134 @@ def write_shard(out: Path, shard_index: int, buffer: ShardBuffer) -> None:
     placement_counts.flush()
 
 
-def build_v3_sample(step: dict[str, Any], max_placements: int):
+def _candidate_placements(state: dict[str, Any], reachable_only: bool) -> list[dict[str, Any]]:
+    if reachable_only:
+        return reachable_grounded_placements(state, hold=None)
+    return enumerate_grounded_placements(state)
+
+
+def _normalized_cells_text(cells: Any) -> str:
+    return ";".join(f"{x},{y}" for x, y in normalize_cells(cells))
+
+
+def _cell_diff_score(a: Any, b: Any) -> int:
+    return len(set(normalize_cells(a)) ^ set(normalize_cells(b)))
+
+
+def _candidate_debug_summary(candidate: dict[str, Any], expected_cells: Any) -> dict[str, Any]:
+    cells = candidate.get("cells") or []
+    return {
+        "hold": bool(candidate.get("hold")),
+        "piece": candidate.get("piece"),
+        "rotation": candidate.get("rotation"),
+        "x": candidate.get("x"),
+        "y": candidate.get("y"),
+        "cells": cells,
+        "normalized": _normalized_cells_text(cells),
+        "cellDiffScore": _cell_diff_score(cells, expected_cells),
+    }
+
+
+def _nearest_candidates(
+    candidates: list[dict[str, Any]],
+    expected_cells: Any,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    summaries = [_candidate_debug_summary(candidate, expected_cells) for candidate in candidates]
+    summaries.sort(key=lambda item: (item["cellDiffScore"], str(item["piece"]), int(item["rotation"] or 0), int(item["x"] or 0), int(item["y"] or 0)))
+    return summaries[:limit]
+
+
+def _board_text(board: Any) -> str:
+    if isinstance(board, str):
+        return board
+    if not isinstance(board, list):
+        return ""
+    rows: list[str] = []
+    for row in board:
+        if isinstance(row, str):
+            rows.append(row)
+        elif isinstance(row, list):
+            rows.append("".join("." if cell in (None, False, "", ".") else str(cell)[0] for cell in row))
+    return "/".join(rows)
+
+
+def _current_piece(state: dict[str, Any]) -> Any:
+    current_state = state.get("current_state")
+    if isinstance(current_state, dict):
+        return current_state.get("piece")
+    return state.get("current")
+
+
+def _classify_reachable_teacher_missing(
+    state: dict[str, Any],
+    expected_cells: Any,
+    grounded_candidates: list[dict[str, Any]],
+) -> tuple[str, dict[str, Any] | None]:
+    grounded_match = match_expected_cells(grounded_candidates, expected_cells)
+    if grounded_match is None:
+        return "teacher_label_missing", None
+
+    _index, grounded_candidate = grounded_match
+    if not bool(grounded_candidate.get("hold")):
+        return "teacher_label_missing", None
+
+    spawn_info = candidate_spawn_info(state, hold=True)
+    if not bool(spawn_info.get("valid")):
+        return "teacher_causes_spawn_death", spawn_info
+    return "teacher_label_missing", spawn_info
+
+
+def _write_missing_debug(
+    path: Path | None,
+    *,
+    sample_index: int,
+    source_file: str,
+    state: dict[str, Any],
+    expected_cells: Any,
+    reachable_candidates: list[dict[str, Any]],
+    grounded_candidates: list[dict[str, Any]],
+    missing_reason: str,
+    hold_spawn_info: dict[str, Any] | None,
+) -> None:
+    if path is None:
+        return
+
+    payload = {
+        "sample_index": sample_index,
+        "source_file": source_file,
+        "current_piece": _current_piece(state),
+        "hold_piece": state.get("hold"),
+        "queue": state.get("queue") or [],
+        "teacher_expected_cells": expected_cells,
+        "teacher_normalized": _normalized_cells_text(expected_cells),
+        "missing_reason": missing_reason,
+        "hold_spawn_valid": None if hold_spawn_info is None else bool(hold_spawn_info.get("valid")),
+        "hold_spawn_cells": [] if hold_spawn_info is None else hold_spawn_info.get("cells", []),
+        "reachable_candidate_count": len(reachable_candidates),
+        "grounded_candidate_count": len(grounded_candidates),
+        "reachable_contains_teacher": match_expected_cells(reachable_candidates, expected_cells) is not None,
+        "grounded_contains_teacher": match_expected_cells(grounded_candidates, expected_cells) is not None,
+        "nearest_reachable_candidates": _nearest_candidates(reachable_candidates, expected_cells),
+        "nearest_grounded_candidates": _nearest_candidates(grounded_candidates, expected_cells),
+        "board_text": _board_text(state.get("board")),
+        "candidate_source": "reachable",
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+
+def build_v3_sample(
+    step: dict[str, Any],
+    max_placements: int,
+    reachable_only: bool,
+    stats: dict[str, Any],
+    *,
+    sample_index: int,
+    source_file: str,
+    debug_missing_path: Path | None,
+):
     state = step.get("self_state")
     action = step.get("action")
     if not isinstance(state, dict) or not isinstance(action, dict):
@@ -201,8 +346,11 @@ def build_v3_sample(step: dict[str, Any], max_placements: int):
     if board is None or meta is None:
         return None, "invalid_state_features"
 
-    candidates = enumerate_grounded_placements(state)
+    candidates = _candidate_placements(state, reachable_only)
     candidate_count = len(candidates)
+    if reachable_only:
+        stats["candidate_count_total"] += candidate_count
+        stats["candidate_count_rows"] += 1
     if candidate_count <= 0:
         return None, "no_candidates"
     if candidate_count > max_placements:
@@ -210,7 +358,27 @@ def build_v3_sample(step: dict[str, Any], max_placements: int):
 
     match = match_expected_cells(candidates, expected_cells)
     if match is None:
-        return None, "teacher_label_missing"
+        missing_reason = "teacher_label_missing"
+        hold_spawn_info = None
+        if reachable_only:
+            grounded_candidates = enumerate_grounded_placements(state)
+            missing_reason, hold_spawn_info = _classify_reachable_teacher_missing(
+                state,
+                expected_cells,
+                grounded_candidates,
+            )
+            _write_missing_debug(
+                debug_missing_path,
+                sample_index=sample_index,
+                source_file=source_file,
+                state=state,
+                expected_cells=expected_cells,
+                reachable_candidates=candidates,
+                grounded_candidates=grounded_candidates,
+                missing_reason=missing_reason,
+                hold_spawn_info=hold_spawn_info,
+            )
+        return None, missing_reason
     target_index, _ = match
 
     placements = np.zeros((max_placements, PLACEMENT_FEATURE_DIM), dtype=np.float32)
@@ -228,7 +396,7 @@ def _progress(total: int | None):
     return tqdm(total=total, desc="Policy V3 cache", unit="sample", dynamic_ncols=True)
 
 
-def _fallback_progress(usable: int, stats: dict[str, int]) -> None:
+def _fallback_progress(usable: int, stats: dict[str, Any]) -> None:
     if tqdm is not None or usable <= 0 or usable % 1000 != 0:
         return
     print(
@@ -236,6 +404,7 @@ def _fallback_progress(usable: int, stats: dict[str, int]) -> None:
         f"seen={stats['source_rows_seen']} "
         f"skipped={stats['source_rows_skipped']} "
         f"teacher_missing={stats['teacher_label_missing_count']} "
+        f"spawn_death={stats['teacher_spawn_death_count']} "
         f"too_many={stats['too_many_placements_count']}",
         flush=True,
     )
@@ -253,6 +422,10 @@ def build_cache(args) -> int:
             raise SystemExit(f"Output cache exists. Use --overwrite to replace: {out}")
         shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)
+    debug_missing_path = Path(args.debug_missing_path) if args.debug_missing_path else None
+    if debug_missing_path is not None:
+        debug_missing_path.parent.mkdir(parents=True, exist_ok=True)
+        debug_missing_path.write_text("", encoding="utf-8")
 
     paths = dataset_paths(Path(args.data))
     if not paths:
@@ -264,7 +437,10 @@ def build_cache(args) -> int:
         "source_rows_seen": 0,
         "source_rows_skipped": 0,
         "teacher_label_missing_count": 0,
+        "teacher_spawn_death_count": 0,
         "too_many_placements_count": 0,
+        "candidate_count_total": 0,
+        "candidate_count_rows": 0,
     }
     usable = 0
     shard_index = 0
@@ -273,7 +449,7 @@ def build_cache(args) -> int:
     progress = _progress(max_samples)
 
     try:
-        for _, _, step in iter_steps(paths):
+        for source_path, line_no, step in iter_steps(paths):
             if max_samples is not None and usable >= max_samples:
                 break
             stats["source_rows_seen"] += 1
@@ -281,11 +457,21 @@ def build_cache(args) -> int:
                 stats["source_rows_skipped"] += 1
                 continue
 
-            sample, skip_reason = build_v3_sample(step, int(args.max_placements))
+            sample, skip_reason = build_v3_sample(
+                step,
+                int(args.max_placements),
+                bool(args.reachable_only),
+                stats,
+                sample_index=stats["source_rows_seen"],
+                source_file=f"{source_path}:{line_no}",
+                debug_missing_path=debug_missing_path,
+            )
             if sample is None:
                 stats["source_rows_skipped"] += 1
                 if skip_reason == "teacher_label_missing":
                     stats["teacher_label_missing_count"] += 1
+                elif skip_reason == "teacher_causes_spawn_death":
+                    stats["teacher_spawn_death_count"] += 1
                 elif skip_reason == "too_many_placements":
                     stats["too_many_placements_count"] += 1
                 continue
@@ -321,9 +507,14 @@ def build_cache(args) -> int:
     print(f"shards: {num_shards}")
     print(f"shard_size: {args.shard_size}")
     print(f"max_placements: {args.max_placements}")
+    print(f"candidate_source: {meta['candidate_source']}")
+    print(f"reachable_only: {meta['reachable_only']}")
     print(f"source_rows_seen: {stats['source_rows_seen']}")
     print(f"source_rows_skipped: {stats['source_rows_skipped']}")
+    print(f"teacher_spawn_death_count: {stats['teacher_spawn_death_count']}")
     print(f"teacher_label_missing_count: {stats['teacher_label_missing_count']}")
+    if args.reachable_only:
+        print(f"avg_reachable_candidates: {meta['avg_reachable_candidates']}")
     print(f"too_many_placements_count: {stats['too_many_placements_count']}")
     print(f"seconds: {meta['build_seconds']}")
     print(f"output: {out}")
@@ -337,6 +528,8 @@ def main() -> int:
     parser.add_argument("--max-samples", type=int, default=0, help="Maximum usable samples to write; 0 means all.")
     parser.add_argument("--shard-size", type=int, default=5000)
     parser.add_argument("--max-placements", type=int, default=80)
+    parser.add_argument("--reachable-only", action="store_true", help="Use SRS+ reachable candidates instead of grounded-only candidates.")
+    parser.add_argument("--debug-missing-path", help="Write teacher-missing diagnostics as JSONL.")
     parser.add_argument("--overwrite", action="store_true")
     return build_cache(parser.parse_args())
 

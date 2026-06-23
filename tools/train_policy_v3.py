@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import random
 import sys
@@ -30,6 +31,7 @@ from tools.model_policy_v3 import HeadtrisPolicyV3PlacementNet
 DEFAULT_CACHE = ROOT / "dataset_cache" / "policy_v3_50k"
 DEFAULT_SAVE = ROOT / "models" / "policy_v3_smoke.pt"
 DEFAULT_REPORTS_DIR = ROOT / "reports" / "benchmarks"
+DEFAULT_RUNS_REPORT_DIR = ROOT.parent / "shared" / "runs_report"
 
 
 class MemmapPolicyV3Dataset(Dataset):
@@ -212,6 +214,167 @@ def checkpoint_payload(model, optimizer, dataset, args, epoch: int, metrics: dic
     }
 
 
+def timestamp_run_id(policy_name: str) -> str:
+    return f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{policy_name}"
+
+
+def make_unique_run_dir(base_dir: str | Path, run_id: str) -> Path:
+    base = Path(base_dir)
+    candidate = base / run_id
+    suffix = 1
+    while candidate.exists():
+        candidate = base / f"{run_id}_{suffix:02d}"
+        suffix += 1
+    candidate.mkdir(parents=True, exist_ok=False)
+    (candidate / "checkpoints").mkdir(parents=True, exist_ok=True)
+    return candidate
+
+
+def resume_run_dir(resume_path: str | Path, runs_report_dir: str | Path) -> Path | None:
+    resume = Path(resume_path).resolve()
+    base = Path(runs_report_dir).resolve()
+    checkpoints_dir = resume.parent
+    run_dir = checkpoints_dir.parent
+    try:
+        run_dir.relative_to(base)
+    except ValueError:
+        return None
+    if checkpoints_dir.name == "checkpoints" and (run_dir / "summary.json").exists():
+        return run_dir
+    return None
+
+
+def select_run_dir(args) -> Path:
+    if args.resume:
+        existing = resume_run_dir(args.resume, args.runs_report_dir)
+        if existing is not None:
+            (existing / "checkpoints").mkdir(parents=True, exist_ok=True)
+            return existing
+    if args.run_name.strip():
+        candidate = Path(args.runs_report_dir) / args.run_name.strip()
+        if candidate.exists():
+            (candidate / "checkpoints").mkdir(parents=True, exist_ok=True)
+            return candidate
+        return make_unique_run_dir(args.runs_report_dir, args.run_name.strip())
+    return make_unique_run_dir(args.runs_report_dir, timestamp_run_id("policy_v3"))
+
+
+def serializable_args(args) -> dict[str, Any]:
+    return {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()}
+
+
+def load_history(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, list):
+        return []
+    return [row for row in data if isinstance(row, dict)]
+
+
+def merge_history(existing: list[dict[str, Any]], new_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows_by_epoch: dict[int, dict[str, Any]] = {}
+    passthrough: list[dict[str, Any]] = []
+    for row in existing + new_rows:
+        epoch = row.get("epoch")
+        try:
+            epoch_key = int(epoch)
+        except (TypeError, ValueError):
+            passthrough.append(row)
+            continue
+        rows_by_epoch[epoch_key] = row
+    return passthrough + [rows_by_epoch[epoch] for epoch in sorted(rows_by_epoch)]
+
+
+def write_metrics_csv(path: Path, history: list[dict[str, Any]]) -> None:
+    if not history:
+        return
+    fieldnames = [
+        "epoch",
+        "train_loss",
+        "val_loss",
+        "top1_acc",
+        "top3_acc",
+        "top5_acc",
+        "inference_time_ms",
+        "parameters_count",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in history:
+            writer.writerow({field: row.get(field, "") for field in fieldnames})
+
+
+def write_run_artifacts(
+    run_dir: Path,
+    args,
+    dataset: MemmapPolicyV3Dataset,
+    splits: dict[str, list[int]],
+    history: list[dict[str, Any]],
+    final_metrics: dict[str, Any],
+    parameters_count: int,
+    checkpoint_path: Path,
+) -> None:
+    config = {
+        "task": "policy_v3_placement_scoring",
+        "policy_name": "policy_v3",
+        "policy_version": "policy_v3",
+        "model": "HeadtrisPolicyV3PlacementNet",
+        "args": serializable_args(args),
+        "cache": str(Path(args.cache)),
+        "save": str(checkpoint_path),
+        "dataset": {
+            "total": int(len(dataset)),
+            "train": int(len(splits["train"])),
+            "val": int(len(splits["val"])),
+            "test": int(len(splits["test"])),
+        },
+        "cache_meta": dataset.meta,
+    }
+    metrics_json = history
+    final = dict(final_metrics)
+    best = min(history, key=lambda row: row.get("val_loss", float("inf"))) if history else final
+    summary = {
+        "run_id": run_dir.name,
+        "run_dir": str(run_dir),
+        "policy_name": "policy_v3",
+        "policy_version": "policy_v3",
+        "experiment_name": run_dir.name,
+        "epochs": int(args.epochs),
+        "checkpoint": str(checkpoint_path),
+        "cache": str(Path(args.cache)),
+        "best": best,
+        "final": final,
+        "final_metrics": final,
+        "parameters_count": parameters_count,
+        "dataset": config["dataset"],
+    }
+    (run_dir / "config.json").write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_metrics_csv(run_dir / "metrics.csv", metrics_json)
+    (run_dir / "metrics.json").write_text(json.dumps(metrics_json, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (run_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def load_resume_checkpoint(path: str | Path, model, optimizer, device) -> tuple[int, dict[str, Any]]:
+    checkpoint = torch.load(path, map_location=device)
+    required = ["model_state_dict", "optimizer_state_dict", "epoch"]
+    missing = [key for key in required if key not in checkpoint]
+    if missing:
+        raise SystemExit(f"Resume checkpoint missing keys: {missing}")
+    model.load_state_dict(checkpoint["model_state_dict"])
+    optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+    epoch = int(checkpoint["epoch"])
+    metrics = checkpoint.get("metrics") or {}
+    if not isinstance(metrics, dict):
+        metrics = {}
+    return epoch, metrics
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Train Headtris Policy V3 placement scoring from a memmap cache.")
     parser.add_argument("--cache", default=str(DEFAULT_CACHE))
@@ -220,7 +383,10 @@ def main() -> int:
     parser.add_argument("--lr", type=float, default=0.001)
     parser.add_argument("--dropout", type=float, default=0.1)
     parser.add_argument("--save", default=str(DEFAULT_SAVE))
+    parser.add_argument("--resume", default="", help="Resume training from a Policy V3 checkpoint.")
     parser.add_argument("--reports-dir", default=str(DEFAULT_REPORTS_DIR))
+    parser.add_argument("--runs-report-dir", default=str(DEFAULT_RUNS_REPORT_DIR))
+    parser.add_argument("--run-name", default="")
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--max-samples", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1337)
@@ -246,12 +412,21 @@ def main() -> int:
     model = make_model_from_dataset(dataset, dropout=args.dropout).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
     criterion = nn.CrossEntropyLoss()
+    resume_epoch = 0
+    resume_metrics: dict[str, Any] = {}
+    if args.resume:
+        resume_epoch, resume_metrics = load_resume_checkpoint(args.resume, model, optimizer, device)
+        print(f"resumed checkpoint: {args.resume} epoch={resume_epoch}")
+        if resume_epoch >= args.epochs:
+            print(f"resume epoch {resume_epoch} >= requested epochs {args.epochs}; nothing to train")
+            return 0
     parameters_count = count_parameters(model)
     print(f"parameters_count={parameters_count}")
     print(f"dataset={len(dataset)} train={len(train_set)} val={len(val_set)} test={len(splits['test'])} device={device}")
 
-    final_metrics: dict[str, Any] = {}
-    for epoch in range(1, args.epochs + 1):
+    final_metrics: dict[str, Any] = dict(resume_metrics)
+    history: list[dict[str, Any]] = []
+    for epoch in range(resume_epoch + 1, args.epochs + 1):
         model.train()
         total = 0
         total_loss = 0.0
@@ -285,6 +460,7 @@ def main() -> int:
             "top3_acc": val_metrics["top3_acc"],
             "top5_acc": val_metrics["top5_acc"],
         }
+        history.append(dict(final_metrics))
         print(
             f"epoch={epoch} train_loss={train_loss:.4f} val_loss={val_metrics['loss']:.4f} "
             f"top1_acc={val_metrics['top1_acc']:.4f} top3_acc={val_metrics['top3_acc']:.4f} top5_acc={val_metrics['top5_acc']:.4f}"
@@ -292,10 +468,23 @@ def main() -> int:
 
     final_metrics["inference_time_ms"] = inference_time_ms(model, val_loader, device)
     final_metrics["parameters_count"] = parameters_count
+    final_epoch = int(final_metrics.get("epoch") or args.epochs)
 
     save_path = Path(args.save)
     save_path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(checkpoint_payload(model, optimizer, dataset, args, args.epochs, final_metrics), save_path)
+    torch.save(checkpoint_payload(model, optimizer, dataset, args, final_epoch, final_metrics), save_path)
+    run_dir = select_run_dir(args)
+    run_checkpoint = run_dir / "checkpoints" / "last.pt"
+    torch.save(checkpoint_payload(model, optimizer, dataset, args, final_epoch, final_metrics), run_checkpoint)
+    best_checkpoint = run_dir / "checkpoints" / "best.pt"
+    torch.save(checkpoint_payload(model, optimizer, dataset, args, final_epoch, final_metrics), best_checkpoint)
+    for row in history:
+        if row.get("epoch") == final_metrics.get("epoch"):
+            row["inference_time_ms"] = final_metrics["inference_time_ms"]
+            row["parameters_count"] = parameters_count
+    existing_history = load_history(run_dir / "metrics.json")
+    merged_history = merge_history(existing_history, history)
+    write_run_artifacts(run_dir, args, dataset, splits, merged_history, final_metrics, parameters_count, run_checkpoint)
 
     report_dir = Path(args.reports_dir)
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -311,6 +500,7 @@ def main() -> int:
     report_path = report_dir / "policy_v3_train_summary.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"saved checkpoint: {save_path}")
+    print(f"wrote run report: {run_dir}")
     print(f"wrote summary: {report_path}")
     return 0
 
