@@ -16,6 +16,13 @@ typedef enum CCTspinStatus {
     CC_FULL,
 } CCTspinStatus;
 
+typedef enum CCRotation {
+    CC_NORTH,
+    CC_SOUTH,
+    CC_EAST,
+    CC_WEST,
+} CCRotation;
+
 typedef enum CCMovement {
     CC_LEFT, CC_RIGHT,
     CC_CW, CC_CCW,
@@ -125,6 +132,50 @@ typedef struct CCWeights {
     bool timed_jeopardy;
     bool stack_pc_damage;
 } CCWeights;
+
+typedef struct CCEvalResult {
+    bool ok;
+    bool locked_out;
+    int32_t value;
+    int32_t spike;
+    int32_t reward;
+    int32_t attack;
+    int32_t total_value;
+    int32_t garbage_sent;
+    int32_t cleared_count;
+    int32_t placement_kind;
+    bool perfect_clear;
+    bool b2b;
+    uint32_t combo;
+} CCEvalResult;
+
+/* Scores a single already-chosen placement with Cold Clear's standard evaluator.
+ *
+ * The field parameter is a pointer to the start of an array of 400 booleans in row major order,
+ * with index 0 being the bottom-left cell. The placement coordinates use Cold Clear's
+ * FallingPiece rotation-point coordinates, not a bounding-box origin.
+ *
+ * hold, queue, and queue_count are accepted for API symmetry with future callers; this POC uses
+ * hold and queue to populate board state for evaluator features such as T availability.
+ *
+ * Returns false and writes ok=false if the placement is invalid or inputs are null.
+ */
+bool cc_score_placement(
+    CCWeights *weights,
+    bool *field,
+    CCPiece piece,
+    CCRotation rotation,
+    int32_t x,
+    int32_t y,
+    CCTspinStatus tspin,
+    bool b2b,
+    uint32_t combo,
+    CCPiece *hold,
+    CCPiece *queue,
+    uint32_t queue_count,
+    uint32_t move_time,
+    CCEvalResult *out
+);
 
 /* Launches a bot thread with a blank board, all seven pieces in the bag, and the specified queue
  * using the specified options and weights.

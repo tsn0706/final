@@ -38,6 +38,11 @@ try:
 except Exception:
     policy_v3_adapter = None
 
+try:
+    from backend import policy_v4_adapter
+except Exception:
+    policy_v4_adapter = None
+
 app = Flask(__name__, static_folder=str(FRONTEND_DIR), static_url_path="")
 
 try:
@@ -57,6 +62,7 @@ def health():
     cold_clear = cold_clear_adapter.status() if cold_clear_adapter else {"available": False, "error": "backend/cold_clear/cold_clear_adapter.py not found"}
     policy_v2 = policy_v2_adapter.status() if policy_v2_adapter else {"available": False, "error": "backend/policy_v2_adapter.py not found"}
     policy_v3 = policy_v3_adapter.status() if policy_v3_adapter else {"available": False, "error": "backend/policy_v3_adapter.py not found"}
+    policy_v4 = policy_v4_adapter.status() if policy_v4_adapter else {"available": False, "error": "backend/policy_v4_adapter.py not found"}
     return jsonify({
         "ok": True,
         "backend": "flask",
@@ -65,6 +71,7 @@ def health():
         "cold_clear": cold_clear,
         "policy_v2": policy_v2,
         "policy_v3": policy_v3,
+        "policy_v4": policy_v4,
         "message": "Backend is running."
     })
 
@@ -132,7 +139,11 @@ def append_ring_jsonl(path: Path, data: dict, max_lines: int = DECISION_RING_BUF
 def ai_decide():
     data = request.get_json(silent=True) or {}
     requested_ai = data.get("ai")
-    kind = "policy-v3" if requested_ai == "policy-v3-api" else (data.get("kind") or requested_ai or "cold-clear")
+    kind = data.get("kind") or requested_ai or "cold-clear"
+    if kind == "policy-v3-api":
+        kind = "policy-v3"
+    if kind == "policy-v4-api":
+        kind = "policy-v4"
     snapshot = data.get("snapshot") or data
     debug_ai = ai_debug_enabled(data)
     v3_capture = v3_capture_enabled(data)
@@ -159,6 +170,15 @@ def ai_decide():
         except Exception as exc:
             traceback.print_exc()
             return jsonify({"ok": False, "error": f"Policy v3 adapter error: {exc}"}), 500
+
+    if kind == "policy-v4":
+        if policy_v4_adapter is None:
+            return jsonify({"ok": False, "error": "backend/policy_v4_adapter.py not found"}), 500
+        try:
+            return jsonify(policy_v4_adapter.decide(snapshot, debug=debug_ai))
+        except Exception as exc:
+            traceback.print_exc()
+            return jsonify({"ok": False, "error": f"Policy v4 adapter error: {exc}"}), 500
 
     if kind != "cold-clear":
         return jsonify({"ok": False, "error": f"Unsupported backend AI kind: {kind}"}), 400

@@ -75,6 +75,21 @@ export const AI_PROFILES = [
     botKind: 'policy-v3-api',
   },
   {
+    id: 'policy-v4',
+    name: 'Policy V4',
+    subtitle: 'Reachable Placement Policy',
+    portrait: 'V4',
+    portraitType: 'policy-v4',
+    meta: {
+      type: 'PLACEMENT POLICY NET',
+      style: 'REACHABLE / LOCAL',
+      tspin: 'LEARNED',
+    },
+    description: 'A local reachable-placement policy model. Selection mode can optionally be reranked by the Cold Clear evaluator through backend environment variables.',
+    locked: false,
+    botKind: 'policy-v4-api',
+  },
+  {
     id: 'rl-prototype',
     name: '???',
     subtitle: 'Training...',

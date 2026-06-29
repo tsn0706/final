@@ -52,7 +52,7 @@ function isV3DecisionCaptureEnabled() {
 }
 
 function isAiMoveDebugEnabled(ai) {
-  if (ai === 'policy-v2-api' || ai === 'policy-v3-api') {
+  if (ai === 'policy-v2-api' || ai === 'policy-v3-api' || ai === 'policy-v4-api') {
     return isFullPolicyDebugEnabled();
   }
   return DEBUG_AI_MOVES;
@@ -200,7 +200,8 @@ export class BotController {
     if (
       this.profileKind === 'cold-clear-api' ||
       this.profileKind === 'policy-v2-api' ||
-      this.profileKind === 'policy-v3-api'
+      this.profileKind === 'policy-v3-api' ||
+      this.profileKind === 'policy-v4-api'
     ) 
     {
       const snapshot = game.snapshot();
@@ -237,9 +238,19 @@ export class BotController {
           if (this.profileKind === 'policy-v3-api') {
             logPolicySummary('policy-v3', snapshot, action, result, result === null ? 'forcePlacement:null' : 'ok');
           }
-          if (result === null && (this.profileKind === 'policy-v2-api' || this.profileKind === 'policy-v3-api')) {
+          if (this.profileKind === 'policy-v4-api') {
+            logPolicySummary('policy-v4', snapshot, action, result, result === null ? 'forcePlacement:null' : 'ok');
+          }
+          if (result === null && (this.profileKind === 'policy-v2-api' || this.profileKind === 'policy-v3-api' || this.profileKind === 'policy-v4-api')) {
             if (this.profileKind === 'policy-v2-api') {
               logPolicyV2IllegalActionDiagnostic(snapshot, action, game);
+            } else if (this.profileKind === 'policy-v4-api') {
+              console.error('[POLICY V4 FORCEPLACEMENT NULL]', {
+                profileKind: this.profileKind,
+                snapshot,
+                responseData: action?.responseData || null,
+                mappedAction: action,
+              });
             } else {
               const failurePayload = buildPolicyV3FailurePayload({
                 reason: 'policy_v3_forceplacement_null',
@@ -257,7 +268,7 @@ export class BotController {
             this.failed = true;
             this.lastDecisionError = this.profileKind === 'policy-v3-api'
               ? 'policy_v3_forceplacement_null'
-              : 'invalid_policy_move';
+              : (this.profileKind === 'policy-v4-api' ? 'policy_v4_forceplacement_null' : 'invalid_policy_move');
             return;
           }
           logAiMoveResult({ ai: this.profileKind, snapshot, action, result });
@@ -270,7 +281,7 @@ export class BotController {
           if (!this.remoteErrorShown) {
             const label = this.profileKind === 'policy-v3-api'
               ? 'Policy V3'
-              : (this.profileKind === 'policy-v2-api' ? 'Policy V2' : 'Cold Clear');
+              : (this.profileKind === 'policy-v4-api' ? 'Policy V4' : (this.profileKind === 'policy-v2-api' ? 'Policy V2' : 'Cold Clear'));
             console.error(`[${label}] move failed. Built-in fallback is disabled for debugging:`, err);
             this.remoteErrorShown = true;
           }
@@ -295,7 +306,8 @@ export class BotController {
       this.lastUnmappedDebug = null;
       const isPolicyV2 = this.profileKind === 'policy-v2-api';
       const isPolicyV3 = this.profileKind === 'policy-v3-api';
-      const kind = isPolicyV2 ? 'policy-v2' : (isPolicyV3 ? 'policy-v3' : 'cold-clear');
+      const isPolicyV4 = this.profileKind === 'policy-v4-api';
+      const kind = isPolicyV2 ? 'policy-v2' : (isPolicyV3 ? 'policy-v3' : (isPolicyV4 ? 'policy-v4' : 'cold-clear'));
       const debug = {};
       if (isPolicyV3 && isV3CaptureEnabled()) debug.v3Capture = true;
       if (isPolicyV3 && isV3DecisionCaptureEnabled()) debug.v3DecisionCapture = true;
@@ -332,8 +344,8 @@ export class BotController {
 
       if (!mapped) {
         const unmappedDebug = buildUnmappedDebug(snapshot, data);
-        const remoteLabel = isPolicyV3 ? 'Policy V3' : 'Cold Clear';
-        const reasonPrefix = isPolicyV3 ? 'policy_v3' : 'cold_clear';
+        const remoteLabel = isPolicyV3 ? 'Policy V3' : (isPolicyV4 ? 'Policy V4' : 'Cold Clear');
+        const reasonPrefix = isPolicyV3 ? 'policy_v3' : (isPolicyV4 ? 'policy_v4' : 'cold_clear');
         if (isPolicyV3) {
           const failurePayload = buildPolicyV3FailurePayload({
             reason: 'policy_v3_mapping_mismatch',

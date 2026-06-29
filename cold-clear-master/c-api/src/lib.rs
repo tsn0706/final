@@ -3,10 +3,12 @@ use std::mem::MaybeUninit;
 use std::os::raw::c_char;
 use std::sync::Arc;
 
+use cold_clear::evaluation::Evaluator;
 use cold_clear::PcPriority;
 use enumset::EnumSet;
 use libtetris::{
-    Board, FallingPiece, LockResult, MovementMode, Piece, PieceMovement, SpawnRule, TspinStatus,
+    Board, FallingPiece, LockResult, MovementMode, Piece, PieceMovement, PieceState,
+    PlacementKind, RotationState, SpawnRule, TspinStatus,
 };
 
 type CCAsyncBot = cold_clear::Interface;
@@ -80,6 +82,13 @@ cenum! {
         CC_NONE => TspinStatus::None,
         CC_MINI => TspinStatus::Mini,
         CC_FULL => TspinStatus::Full
+    }
+
+    enum CCRotation => RotationState {
+        CC_NORTH => RotationState::North,
+        CC_SOUTH => RotationState::South,
+        CC_EAST => RotationState::East,
+        CC_WEST => RotationState::West
     }
 
     enum CCMovement => PieceMovement {
@@ -193,7 +202,33 @@ struct CCWeights {
     stack_pc_damage: bool,
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct CCEvalResult {
+    ok: bool,
+    locked_out: bool,
+    value: i32,
+    spike: i32,
+    reward: i32,
+    attack: i32,
+    total_value: i32,
+    garbage_sent: i32,
+    cleared_count: i32,
+    placement_kind: i32,
+    perfect_clear: bool,
+    b2b: bool,
+    combo: u32,
+}
+
 fn convert_hold(hold: *mut CCPiece) -> Option<Piece> {
+    if hold.is_null() {
+        None
+    } else {
+        Some(unsafe { *hold }.into())
+    }
+}
+
+fn convert_hold_const(hold: *const CCPiece) -> Option<Piece> {
     if hold.is_null() {
         None
     } else {
@@ -255,6 +290,132 @@ fn convert_from_c_weights(weights: &CCWeights) -> cold_clear::evaluation::Standa
         stack_pc_damage: weights.stack_pc_damage,
         sub_name: None,
     }
+}
+
+fn placement_kind_id(kind: PlacementKind) -> i32 {
+    match kind {
+        PlacementKind::None => 0,
+        PlacementKind::Clear1 => 1,
+        PlacementKind::Clear2 => 2,
+        PlacementKind::Clear3 => 3,
+        PlacementKind::Clear4 => 4,
+        PlacementKind::MiniTspin => 5,
+        PlacementKind::MiniTspin1 => 6,
+        PlacementKind::MiniTspin2 => 7,
+        PlacementKind::Tspin => 8,
+        PlacementKind::Tspin1 => 9,
+        PlacementKind::Tspin2 => 10,
+        PlacementKind::Tspin3 => 11,
+    }
+}
+
+unsafe fn write_eval_failure(out: *mut CCEvalResult) {
+    if !out.is_null() {
+        out.write(CCEvalResult {
+            ok: false,
+            locked_out: false,
+            value: 0,
+            spike: 0,
+            reward: 0,
+            attack: 0,
+            total_value: 0,
+            garbage_sent: 0,
+            cleared_count: 0,
+            placement_kind: 0,
+            perfect_clear: false,
+            b2b: false,
+            combo: 0,
+        });
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn cc_score_placement(
+    weights: *const CCWeights,
+    field: *const [[bool; 10]; 40],
+    piece: CCPiece,
+    rotation: CCRotation,
+    x: i32,
+    y: i32,
+    tspin: CCTspinStatus,
+    b2b: bool,
+    combo: u32,
+    hold: *const CCPiece,
+    queue: *const CCPiece,
+    queue_count: u32,
+    move_time: u32,
+    out: *mut CCEvalResult,
+) -> bool {
+    if weights.is_null() || field.is_null() || out.is_null() {
+        write_eval_failure(out);
+        return false;
+    }
+
+    let mut board = Board::new_with_state(
+        *field,
+        EnumSet::all(),
+        convert_hold_const(hold),
+        b2b,
+        combo,
+    );
+    if !queue.is_null() {
+        for i in 0..queue_count as usize {
+            board.add_next_piece((*queue.add(i)).into());
+        }
+    }
+
+    let falling_piece = FallingPiece {
+        kind: PieceState(piece.into(), rotation.into()),
+        x,
+        y,
+        tspin: tspin.into(),
+    };
+
+    if board.obstructed(&falling_piece) {
+        write_eval_failure(out);
+        return false;
+    }
+
+    let placed = falling_piece.kind.0;
+    let lock = board.lock_piece(falling_piece);
+    if lock.locked_out {
+        out.write(CCEvalResult {
+            ok: true,
+            locked_out: true,
+            value: 0,
+            spike: 0,
+            reward: 0,
+            attack: 0,
+            total_value: 0,
+            garbage_sent: lock.garbage_sent as i32,
+            cleared_count: lock.cleared_lines.len() as i32,
+            placement_kind: placement_kind_id(lock.placement_kind),
+            perfect_clear: lock.perfect_clear,
+            b2b: lock.b2b,
+            combo: lock.combo.unwrap_or(0),
+        });
+        return true;
+    }
+
+    let eval = convert_from_c_weights(&*weights);
+    let (value, reward) = eval.evaluate(&lock, &board, move_time, placed);
+    let total = value + reward;
+    out.write(CCEvalResult {
+        ok: true,
+        locked_out: false,
+        value: value.value(),
+        spike: value.spike(),
+        reward: reward.value(),
+        attack: reward.attack(),
+        total_value: total.value(),
+        garbage_sent: lock.garbage_sent as i32,
+        cleared_count: lock.cleared_lines.len() as i32,
+        placement_kind: placement_kind_id(lock.placement_kind),
+        perfect_clear: lock.perfect_clear,
+        b2b: lock.b2b,
+        combo: lock.combo.unwrap_or(0),
+    });
+    true
 }
 
 #[no_mangle]

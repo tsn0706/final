@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import torch
 from torch import nn
-from torch.utils.data import DataLoader, Dataset, Subset
+from torch.utils.data import ConcatDataset, DataLoader, Dataset, Subset
 
 try:
     from tqdm.auto import tqdm
@@ -120,6 +120,20 @@ class MemmapPolicyV4Dataset(Dataset):
         return board, meta, placements, placement_mask, target, placement_count
 
 
+class RepeatedSubset(Dataset):
+    def __init__(self, dataset: Dataset, length: int):
+        self.dataset = dataset
+        self.length = max(0, int(length))
+
+    def __len__(self) -> int:
+        return self.length
+
+    def __getitem__(self, index: int):
+        if len(self.dataset) <= 0:
+            raise IndexError(index)
+        return self.dataset[int(index) % len(self.dataset)]
+
+
 def deterministic_split_indices(length: int, seed: int = 1337) -> dict[str, list[int]]:
     indices = list(range(length))
     random.Random(seed).shuffle(indices)
@@ -202,6 +216,31 @@ def make_model_from_dataset(dataset: MemmapPolicyV4Dataset, dropout: float = 0.1
         placement_dim=int(dataset.placement_dim),
         dropout=dropout,
     )
+
+
+def validate_compatible_cache(base: MemmapPolicyV4Dataset, other: MemmapPolicyV4Dataset) -> None:
+    if base.board_shape != other.board_shape:
+        raise SystemExit(f"Hard cache board_shape mismatch: {other.board_shape} != {base.board_shape}")
+    if base.meta_shape != other.meta_shape:
+        raise SystemExit(f"Hard cache meta_shape mismatch: {other.meta_shape} != {base.meta_shape}")
+    if base.max_placements != other.max_placements:
+        raise SystemExit(f"Hard cache max_placements mismatch: {other.max_placements} != {base.max_placements}")
+    if base.placement_dim != other.placement_dim:
+        raise SystemExit(f"Hard cache placement_dim mismatch: {other.placement_dim} != {base.placement_dim}")
+
+
+def load_resume_checkpoint(model, resume_path: str | Path, device) -> dict[str, Any] | None:
+    if not resume_path:
+        return None
+    path = Path(resume_path)
+    if not path.exists():
+        raise SystemExit(f"Resume checkpoint not found: {path}")
+    checkpoint = torch.load(path, map_location=device)
+    state = checkpoint.get("model_state_dict")
+    if state is None:
+        raise SystemExit(f"Resume checkpoint missing model_state_dict: {path}")
+    model.load_state_dict(state)
+    return checkpoint
 
 
 def checkpoint_payload(model, optimizer, scheduler, dataset, args, epoch: int, metrics: dict[str, Any]) -> dict[str, Any]:
@@ -350,6 +389,9 @@ def current_lr(optimizer) -> float:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Train Headtris Policy V4 placement scoring from a reachable memmap cache.")
     parser.add_argument("--cache", default=str(DEFAULT_CACHE))
+    parser.add_argument("--hard-cache", default="")
+    parser.add_argument("--hard-ratio", type=float, default=0.0)
+    parser.add_argument("--resume", default="")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--lr", type=float, default=0.001)
@@ -382,18 +424,37 @@ def main() -> int:
 
     dataset = MemmapPolicyV4Dataset(args.cache, max_samples=args.max_samples)
     splits = deterministic_split_indices(len(dataset), seed=args.seed)
-    train_set = Subset(dataset, splits["train"])
+    normal_train_set = Subset(dataset, splits["train"])
     val_set = Subset(dataset, splits["val"])
+    hard_dataset = None
+    hard_train_count = 0
+    if args.hard_cache:
+        hard_dataset = MemmapPolicyV4Dataset(args.hard_cache)
+        validate_compatible_cache(dataset, hard_dataset)
+        ratio = max(0.0, min(0.95, float(args.hard_ratio)))
+        if ratio > 0.0 and len(hard_dataset) > 0:
+            hard_train_count = max(1, int(round(len(normal_train_set) * ratio / max(1e-6, 1.0 - ratio))))
+    train_set = (
+        ConcatDataset([normal_train_set, RepeatedSubset(hard_dataset, hard_train_count)])
+        if hard_dataset is not None and hard_train_count > 0
+        else normal_train_set
+    )
     train_loader = DataLoader(train_set, batch_size=args.batch_size, shuffle=True, num_workers=args.num_workers, pin_memory=device.type == "cuda")
     val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers, pin_memory=device.type == "cuda")
 
     model = make_model_from_dataset(dataset, dropout=args.dropout).to(device)
+    resume_checkpoint = load_resume_checkpoint(model, args.resume, device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = make_scheduler(optimizer, args)
     criterion = nn.CrossEntropyLoss()
     parameters_count = count_parameters(model)
     print(f"parameters_count={parameters_count}")
-    print(f"dataset={len(dataset)} train={len(train_set)} val={len(val_set)} test={len(splits['test'])} device={device}")
+    print(
+        f"dataset={len(dataset)} train={len(train_set)} normal_train={len(normal_train_set)} "
+        f"hard_train={hard_train_count} val={len(val_set)} test={len(splits['test'])} device={device}"
+    )
+    if resume_checkpoint is not None:
+        print(f"resumed model weights from {args.resume}")
 
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -494,13 +555,24 @@ def main() -> int:
         "last_checkpoint": str(last_checkpoint_path),
         "device": str(device),
         "samples": len(dataset),
+        "hard_cache": str(Path(args.hard_cache)) if args.hard_cache else "",
+        "hard_ratio": float(args.hard_ratio),
+        "resume": str(Path(args.resume)) if args.resume else "",
         "split": "train/val",
         "metrics": final_metrics,
         "best": best_metrics,
         "final": final_metrics,
         "final_metrics": final_metrics,
         "parameters_count": parameters_count,
-        "dataset": {"total": len(dataset), "train": len(train_set), "val": len(val_set), "test": len(splits["test"])},
+        "dataset": {
+            "total": len(dataset),
+            "train": len(train_set),
+            "normal_train": len(normal_train_set),
+            "hard_train": hard_train_count,
+            "hard_total": 0 if hard_dataset is None else len(hard_dataset),
+            "val": len(val_set),
+            "test": len(splits["test"]),
+        },
         "cache_meta": dataset.meta,
     }
     summary_path = Path(args.summary)

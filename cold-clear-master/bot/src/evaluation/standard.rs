@@ -682,10 +682,30 @@ pub struct Reward {
     attack: i32,
 }
 
+impl Reward {
+    pub fn value(&self) -> i32 {
+        self.value
+    }
+
+    pub fn attack(&self) -> i32 {
+        self.attack
+    }
+}
+
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Default, Serialize, Deserialize)]
 pub struct Value {
     value: i32,
     spike: i32,
+}
+
+impl Value {
+    pub fn value(&self) -> i32 {
+        self.value
+    }
+
+    pub fn spike(&self) -> i32 {
+        self.spike
+    }
 }
 
 impl std::ops::Add for Value {

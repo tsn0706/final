@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from functools import lru_cache
@@ -22,6 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.evaluate_policy_v4 import load_model as load_checkpoint_model
+from tools.policy_v2_features import dataset_paths, iter_steps
 from tools.policy_v3_features import FEATURE_INDEX, PLACEMENT_FEATURE_DIM, build_placement_features
 from tools.policy_v3_placements import match_expected_cells, reachable_grounded_placements
 from tools.policy_v4_features import BOARD_HEIGHT, BOARD_WIDTH, board_channels, build_meta, board_rows
@@ -30,7 +32,22 @@ from tools.train_policy_v4 import DEFAULT_CACHE, MemmapPolicyV4Dataset, determin
 
 DEFAULT_MODEL = ROOT / "models" / "policy_v4_reachable_e20.pt"
 PIECES = set("IOTSZJLG")
-SELECTION_MODES = {"argmax", "rerank"}
+SELECTION_MODES = {"argmax", "rerank", "cc-eval-rerank"}
+
+
+def policy_v4_danger_height(default: float = 16.0) -> float:
+    raw = os.getenv("HEADTRIS_POLICY_V4_DANGER_HEIGHT")
+    if raw is None or raw.strip() == "":
+        return float(default)
+    try:
+        value = float(raw)
+    except ValueError:
+        return float(default)
+    return max(1.0, min(float(BOARD_HEIGHT), value))
+
+
+def is_policy_v4_danger_height(max_height: float, default: float = 16.0) -> bool:
+    return float(max_height) >= policy_v4_danger_height(default)
 
 
 def _rows_as_lists(board: Any) -> list[list[str]] | None:
@@ -227,7 +244,8 @@ def board_metrics_after(state: dict[str, Any], candidate: dict[str, Any]) -> dic
     after_i_dependency_count = _i_dependency_count(after_rows, heights)
     max_height = max(heights) if heights else 0
     aggregate_height = sum(heights)
-    danger_rows_occupied = sum(1 for y in range(16, BOARD_HEIGHT) for x in range(BOARD_WIDTH) if after_rows[y][x] != ".")
+    danger_start = int(policy_v4_danger_height(16.0))
+    danger_rows_occupied = sum(1 for y in range(danger_start, BOARD_HEIGHT) for x in range(BOARD_WIDTH) if after_rows[y][x] != ".")
     return {
         "lines_cleared": float(lines_cleared),
         "aggregate_height": float(aggregate_height),
@@ -352,7 +370,7 @@ def queue_support_score(state: dict[str, Any], candidate: dict[str, Any], metric
     available = set(queue + ([hold] if hold else []))
     piece = candidate.get("piece")
     holes_delta = metrics.get("holes_delta", 0.0)
-    danger = metrics.get("max_height", 0.0) >= 16 or metrics.get("danger_rows_occupied", 0.0) > 0
+    danger = is_policy_v4_danger_height(metrics.get("max_height", 0.0), 16.0) or metrics.get("danger_rows_occupied", 0.0) > 0
     score = 0.0
     if holes_delta > 0:
         if "T" in available:
@@ -370,8 +388,9 @@ def queue_support_score(state: dict[str, Any], candidate: dict[str, Any], metric
 
 def heuristic_score(state: dict[str, Any], candidate: dict[str, Any], metrics: dict[str, float]) -> float:
     pending = float(state.get("pending_garbage") or 0)
-    high_stack = metrics["max_height"] >= 15 or metrics["danger_rows_occupied"] > 0 or pending > 0
-    low_stack = metrics["max_height"] <= 10 and pending <= 0
+    danger_height = policy_v4_danger_height(15.0)
+    high_stack = metrics["max_height"] >= danger_height or metrics["danger_rows_occupied"] > 0 or pending > 0
+    low_stack = metrics["max_height"] <= min(10.0, danger_height - 1.0) and pending <= 0
     line_weight = 2.2 if high_stack else 1.15
     if low_stack and metrics["lines_cleared"] == 1:
         line_weight = 0.35
@@ -538,6 +557,70 @@ def select_cache_candidate(
             best_final = final_score
             best_index = idx
     return best_index, best_index != argmax_index
+
+
+def _normalize_values(values: list[float]) -> list[float]:
+    if not values:
+        return []
+    arr = np.asarray(values, dtype=np.float32)
+    spread = float(arr.max() - arr.min())
+    if spread <= 1e-6:
+        return [0.0 for _ in values]
+    return ((arr - float(arr.mean())) / spread).astype(np.float32).tolist()
+
+
+def select_cache_candidate_cc_eval(
+    logits: torch.Tensor,
+    valid_count: int,
+    state: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    evaluator: Any,
+    *,
+    top_k: int,
+    cc_alpha: float,
+) -> tuple[int, dict[str, Any]]:
+    scores = logits[0, :valid_count].detach().cpu().numpy()
+    argmax_index = int(np.argmax(scores))
+    candidate_indices = [int(index) for index in np.argsort(scores)[::-1][: max(1, int(top_k))]]
+    cc_results: list[dict[str, Any]] = []
+    logits_top = [float(scores[index]) for index in candidate_indices]
+    cc_scores: list[float] = []
+
+    for index in candidate_indices:
+        if index >= len(candidates):
+            result = {"ok": False, "returned": False, "error": "candidate_index_missing"}
+        else:
+            result = evaluator.score_candidate(state, candidates[index])
+        result["index"] = index
+        result["logit_score"] = float(scores[index])
+        cc_results.append(result)
+        cc_scores.append(float(result.get("total_value", 0.0)) if result.get("ok") else 0.0)
+
+    normalized_logits = _normalize_values(logits_top)
+    normalized_cc = _normalize_values(cc_scores)
+    best_index = argmax_index
+    best_final = -float("inf")
+    for pos, result in enumerate(cc_results):
+        final_score = float(normalized_logits[pos]) + float(cc_alpha) * float(normalized_cc[pos])
+        result["normalized_v4_logit"] = float(normalized_logits[pos])
+        result["normalized_cc_score"] = float(normalized_cc[pos])
+        result["final_score"] = final_score
+        if result.get("ok") and final_score > best_final:
+            best_final = final_score
+            best_index = int(result["index"])
+
+    if best_final == -float("inf"):
+        best_index = argmax_index
+
+    return best_index, {
+        "selection_mode": "cc-eval-rerank",
+        "top_k": int(top_k),
+        "cc_alpha": float(cc_alpha),
+        "argmax_index": argmax_index,
+        "selected_index": best_index,
+        "changed": best_index != argmax_index,
+        "cc_results": cc_results,
+    }
 
 
 def encode_board(board: Any) -> str | None:
@@ -737,6 +820,87 @@ def load_cache_row(dataset: MemmapPolicyV4Dataset, index: int):
     )
 
 
+def _resolve_source_data_path(cache_meta: dict[str, Any]) -> Path:
+    raw = Path(str(cache_meta.get("source_data") or "dataset"))
+    return raw if raw.is_absolute() else ROOT / raw
+
+
+def _valid_cache_source_sample(
+    step: Any,
+    *,
+    max_placements: int,
+    reachable_only: bool,
+) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+    if not isinstance(step, dict):
+        return None
+    state = step.get("self_state")
+    action = step.get("action")
+    if not isinstance(state, dict) or not isinstance(action, dict):
+        return None
+    expected_cells = action.get("expectedCells")
+    if not expected_cells:
+        return None
+    if board_channels(state.get("board"), state) is None or build_meta(state) is None:
+        return None
+    if not reachable_only:
+        return None
+    normalized = normalize_state(state)
+    candidates = reachable_grounded_placements(normalized, hold=None, include_path=True)
+    if not candidates or len(candidates) > max_placements:
+        return None
+    if match_expected_cells(candidates, expected_cells) is None:
+        return None
+    return normalized, candidates
+
+
+def load_cache_source_contexts(
+    dataset: MemmapPolicyV4Dataset,
+    indices: list[int],
+) -> dict[int, tuple[dict[str, Any], list[dict[str, Any]]]]:
+    wanted = set(int(index) for index in indices)
+    if not wanted:
+        return {}
+    reachable_only = bool(dataset.meta.get("reachable_only", True))
+    if not reachable_only:
+        raise SystemExit("cc-eval-rerank currently supports reachable Policy V4 caches only.")
+    source_data = _resolve_source_data_path(dataset.meta)
+    paths = dataset_paths(source_data)
+    if not paths:
+        raise SystemExit(f"Cannot rebuild cc-eval contexts; no source dataset files found: {source_data}")
+
+    contexts: dict[int, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
+    max_needed = max(wanted)
+    usable_index = 0
+    iterator = iter_steps(paths)
+    progress = tqdm(total=max_needed + 1, desc="Rebuilding cc-eval sample contexts", unit="usable", dynamic_ncols=True) if tqdm else None
+    try:
+        for _path, _line_no, step in iterator:
+            sample = _valid_cache_source_sample(
+                step,
+                max_placements=int(dataset.max_placements),
+                reachable_only=reachable_only,
+            )
+            if sample is None:
+                continue
+            if usable_index in wanted:
+                contexts[usable_index] = sample
+                if len(contexts) == len(wanted):
+                    break
+            usable_index += 1
+            if progress is not None:
+                progress.n = min(usable_index, max_needed + 1)
+                progress.refresh()
+            if usable_index > max_needed:
+                break
+    finally:
+        if progress is not None:
+            progress.close()
+    missing = sorted(wanted - set(contexts))
+    if missing:
+        raise SystemExit(f"Failed to rebuild cc-eval contexts for cache indices: {missing[:10]}")
+    return contexts
+
+
 @torch.no_grad()
 def smoke_cache(args) -> dict[str, Any]:
     device = torch.device(args.device)
@@ -746,6 +910,13 @@ def smoke_cache(args) -> dict[str, Any]:
     if args.samples and args.samples > 0:
         indices = indices[: int(args.samples)]
     model, checkpoint = load_checkpoint_model(args.model, dataset, device)
+    cc_evaluator = None
+    cc_contexts: dict[int, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
+    if args.selection_mode == "cc-eval-rerank":
+        from backend.cold_clear.cold_clear_eval import ColdClearEvaluator
+
+        cc_evaluator = ColdClearEvaluator(args.cold_clear_lib)
+        cc_contexts = load_cache_source_contexts(dataset, indices)
 
     total = 0
     legal_prediction_count = 0
@@ -756,6 +927,9 @@ def smoke_cache(args) -> dict[str, Any]:
     candidate_total = 0
     latency_total = 0.0
     rerank_changed = 0
+    cc_eval_call_count = 0
+    cc_eval_call_success_count = 0
+    cc_eval_invalid_count = 0
     lines_argmax_total = 0.0
     lines_rerank_total = 0.0
     holes_argmax_total = 0.0
@@ -785,13 +959,35 @@ def smoke_cache(args) -> dict[str, Any]:
         latency_ms = (time.perf_counter() - started) * 1000
         valid_count = int(placement_count.item())
         argmax_pred = int(logits.argmax(dim=1).item())
-        pred, changed = select_cache_candidate(
-            logits,
-            placements,
-            valid_count,
-            selection_mode=args.selection_mode,
-            top_k=args.top_k,
-        )
+        selection_debug: dict[str, Any] = {}
+        if args.selection_mode == "cc-eval-rerank":
+            if cc_evaluator is None:
+                raise RuntimeError("cc-eval-rerank requested without a Cold Clear evaluator.")
+            state, candidates = cc_contexts[int(index)]
+            pred, selection_debug = select_cache_candidate_cc_eval(
+                logits,
+                valid_count,
+                state,
+                candidates,
+                cc_evaluator,
+                top_k=args.top_k,
+                cc_alpha=args.cc_alpha,
+            )
+            changed = bool(selection_debug.get("changed"))
+            for item in selection_debug.get("cc_results") or []:
+                cc_eval_call_count += 1
+                if item.get("ok"):
+                    cc_eval_call_success_count += 1
+                else:
+                    cc_eval_invalid_count += 1
+        else:
+            pred, changed = select_cache_candidate(
+                logits,
+                placements,
+                valid_count,
+                selection_mode=args.selection_mode,
+                top_k=args.top_k,
+            )
         is_legal = bool(placement_mask[0, pred].item())
         legal_prediction_count += int(is_legal)
         correct1 += topk_correct(logits, target, 1)
@@ -840,12 +1036,13 @@ def smoke_cache(args) -> dict[str, Any]:
                         "target": int(target.item()),
                         "argmax_prediction": argmax_pred,
                         "prediction": pred,
-                        "rerank_changed": changed,
-                        "argmax_metrics": argmax_metrics,
-                        "rerank_metrics": rerank_metrics,
-                    },
-                    ensure_ascii=False,
-                    indent=2,
+                    "rerank_changed": changed,
+                    "argmax_metrics": argmax_metrics,
+                    "rerank_metrics": rerank_metrics,
+                    "cc_eval": selection_debug if args.selection_mode == "cc-eval-rerank" else None,
+                },
+                ensure_ascii=False,
+                indent=2,
                 ),
                 flush=True,
             )
@@ -869,11 +1066,16 @@ def smoke_cache(args) -> dict[str, Any]:
         "argmax_top5_acc": correct5 / max(1, total),
         "top1_acc": rerank_correct1 / max(1, total),
         "top5_acc": rerank_correct5 / max(1, total),
+        "cc_eval_top1_acc": rerank_correct1 / max(1, total),
+        "cc_eval_call_success_rate": cc_eval_call_success_count / max(1, cc_eval_call_count),
+        "cc_eval_invalid_count": cc_eval_invalid_count,
         "rerank_changed_rate": rerank_changed / max(1, total),
         "avg_lines_cleared_argmax": lines_argmax_total / max(1, total),
         "avg_lines_cleared_rerank": lines_rerank_total / max(1, total),
+        "avg_lines_cleared_cc_eval": lines_rerank_total / max(1, total),
         "avg_holes_argmax": holes_argmax_total / max(1, total),
         "avg_holes_rerank": holes_rerank_total / max(1, total),
+        "avg_holes_cc_eval": holes_rerank_total / max(1, total),
         "avg_covered_holes_argmax": covered_holes_argmax_total / max(1, total),
         "avg_covered_holes_rerank": covered_holes_rerank_total / max(1, total),
         "avg_max_height_argmax": max_height_argmax_total / max(1, total),
@@ -896,6 +1098,8 @@ def main() -> int:
     parser.add_argument("--split", choices=["val", "test", "all"], default="test")
     parser.add_argument("--selection-mode", choices=sorted(SELECTION_MODES), default="argmax")
     parser.add_argument("--top-k", type=int, default=12)
+    parser.add_argument("--cc-alpha", type=float, default=0.5)
+    parser.add_argument("--cold-clear-lib", default="")
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--debug-sample-limit", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1337)
